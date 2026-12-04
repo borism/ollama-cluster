@@ -39,6 +39,7 @@ type Client struct {
 	modelName           string
 	contextLength       atomic.Int64
 	softContextLength   int // recommended limit to avoid poor performance
+	numCtxAuto          bool
 	memory              atomic.Uint64
 	embeddingDimensions atomic.Value // []int
 	done                chan struct{}
@@ -54,7 +55,7 @@ var ErrRuntimeUnavailable = errors.New("MLX runtime is not available")
 
 // NewClient prepares a new MLX runner client for LLM models.
 // The subprocess is not started until Load() is called.
-func NewClient(modelName string, softContextLength int) (*Client, error) {
+func NewClient(modelName string, softContextLength int, numCtxAuto bool) (*Client, error) {
 	if err := CheckRuntime(); err != nil {
 		return nil, err
 	}
@@ -62,6 +63,7 @@ func NewClient(modelName string, softContextLength int) (*Client, error) {
 	c := &Client{
 		modelName:         modelName,
 		softContextLength: softContextLength,
+		numCtxAuto:        numCtxAuto,
 		done:              make(chan struct{}),
 		client:            http.DefaultClient,
 	}
@@ -117,12 +119,13 @@ func (c *Client) WaitUntilRunning(ctx context.Context) error {
 }
 
 type CompletionRequest struct {
-	Prompt      string
-	Media       []llm.MediaData
-	Format      json.RawMessage
-	Options     api.Options
-	Logprobs    bool
-	TopLogprobs int
+	Prompt       string
+	Media        []llm.MediaData
+	Format       json.RawMessage
+	Options      api.Options
+	Logprobs     bool
+	TopLogprobs  int
+	JSONDocument bool
 }
 
 type CompletionResponse struct {
@@ -160,6 +163,9 @@ func (c *Client) Close() error {
 // API's format as a json_schema tag, behind the free thinking the response
 // begins with when there is any.
 func requestGrammar(req llm.CompletionRequest) json.RawMessage {
+	if req.JSONDocument {
+		return nil
+	}
 	schema := req.Format
 	switch string(schema) {
 	case ``, `null`, `""`:
@@ -169,7 +175,24 @@ func requestGrammar(req llm.CompletionRequest) json.RawMessage {
 		schema = json.RawMessage(`{"type":"object"}`)
 	}
 	format := `{"type":"json_schema","json_schema":` + string(schema) + `}`
-	if len(req.ThinkingClose) > 0 {
+	if frames := req.FormatFrames; frames != nil {
+		var elements []string
+		if frames.ThinkingClose != "" {
+			excludes := make([]string, len(frames.ThinkingExcludes))
+			for i, marker := range frames.ThinkingExcludes {
+				excludes[i] = jsonString(marker)
+			}
+			body := `{"type":"any_text","excludes":[` + strings.Join(excludes, ",") + `]}`
+			close := grammarLiteral(frames.ThinkingClose)
+			if frames.ThinkingOpen == "" {
+				elements = append(elements, body, close)
+			} else {
+				thought := grammarSequence(grammarLiteral(frames.ThinkingOpen), body, close)
+				elements = append(elements, `{"type":"optional","content":`+thought+`}`)
+			}
+		}
+		format = grammarSequence(append(elements, grammarLiteral(frames.ContentOpen), format)...)
+	} else if len(req.ThinkingClose) > 0 {
 		excludes := make([]string, len(req.ThinkingClose))
 		closings := make([]string, len(req.ThinkingClose))
 		for i, closing := range req.ThinkingClose {
@@ -187,6 +210,14 @@ func requestGrammar(req llm.CompletionRequest) json.RawMessage {
 	return json.RawMessage(`{"type":"structural_tag","format":` + format + `}`)
 }
 
+func grammarLiteral(text string) string {
+	return `{"type":"const_string","value":` + jsonString(text) + `}`
+}
+
+func grammarSequence(elements ...string) string {
+	return `{"type":"sequence","elements":[` + strings.Join(elements, ",") + `]}`
+}
+
 // jsonString quotes s without escaping the HTML characters tags carry.
 func jsonString(s string) string {
 	var b strings.Builder
@@ -199,11 +230,12 @@ func jsonString(s string) string {
 // Completion implements llm.LlamaServer.
 func (c *Client) Completion(ctx context.Context, req llm.CompletionRequest, fn func(llm.CompletionResponse)) error {
 	creq := CompletionRequest{
-		Prompt:      req.Prompt,
-		Media:       req.Media,
-		Format:      requestGrammar(req),
-		Logprobs:    req.Logprobs,
-		TopLogprobs: req.TopLogprobs,
+		Prompt:       req.Prompt,
+		Media:        req.Media,
+		Format:       requestGrammar(req),
+		Logprobs:     req.Logprobs,
+		TopLogprobs:  req.TopLogprobs,
+		JSONDocument: req.JSONDocument,
 	}
 	if req.Options != nil {
 		creq.Options = *req.Options
@@ -291,6 +323,15 @@ func (c *Client) reportedContextLength(modelContextLength int) int {
 		return c.softContextLength
 	}
 	return modelContextLength
+}
+
+func (c *Client) parallelContextHint() int {
+	// The VRAM-tier default is a soft limit. Only an explicitly configured
+	// context should reduce the per-slot memory projection.
+	if c.numCtxAuto {
+		return 0
+	}
+	return c.softContextLength
 }
 
 // Detokenize implements llm.LlamaServer.
@@ -436,7 +477,7 @@ func (c *Client) Load(ctx context.Context, systemInfo ml.SystemInfo, gpus []ml.D
 	}
 
 	// Spawn subprocess: ollama runner --model <name> --port <port>
-	cmd := exec.Command(exe, "runner", "--model", c.modelName, "--port", strconv.Itoa(port))
+	cmd := exec.Command(exe, "runner", "--model", c.modelName, "--port", strconv.Itoa(port), "--ctx-size", strconv.Itoa(c.parallelContextHint()))
 	cmd.Env = os.Environ()
 	loadedLibraryPath, err := mlx.LoadedLibraryPath()
 	if err != nil {

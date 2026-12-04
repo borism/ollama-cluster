@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
@@ -23,12 +24,92 @@ func prefillChunkSize() int {
 	return 2 << 10
 }
 
+// prefillPlan holds the absolute batch ends for models that are sensitive to
+// prefill width. Compute it from the prompt before looking at cached state.
+type prefillPlan []int
+
+func planPrefill(length int, items []mediaItem) prefillPlan {
+	end := length - 1 // leave the decode seed
+	offsets := prefillSnapshotOffsets(length)
+	for i, offset := range offsets {
+		offsets[i] = prefillSnapshotOffset(items, offset, 0)
+	}
+	slices.Sort(offsets)
+
+	var plan prefillPlan
+	for pos := 0; pos < end; {
+		n := min(prefillChunkSize(), end-pos)
+		for len(offsets) > 0 && offsets[0] <= pos {
+			offsets = offsets[1:]
+		}
+		if len(offsets) > 0 {
+			n = min(n, offsets[0]-pos)
+		}
+		pos += extendMediaChunk(items, pos, n, end)
+		plan = append(plan, pos)
+	}
+	return plan
+}
+
+// restoreOffset rounds down to a completed batch. An empty plan lets models
+// with width-independent prefill reuse arbitrary prefix lengths.
+func (p prefillPlan) restoreOffset(offset int) int {
+	if len(p) == 0 {
+		return offset
+	}
+	i, exact := slices.BinarySearch(p, offset)
+	if exact {
+		return offset
+	}
+	if i == 0 {
+		return 0
+	}
+	return p[i-1]
+}
+
+func prefillSnapshotOffsets(length int) []int {
+	var offsets []int
+	for offset := prefillSnapshotInterval; offset < length; offset += prefillSnapshotInterval {
+		offsets = append(offsets, offset)
+	}
+	const preThinking = 4
+	if end := length - preThinking; end > 0 {
+		offsets = append(offsets, end)
+	}
+	return offsets
+}
+
+// A longer prompt can reuse states at unchanged prefill widths. Keep the
+// last full batch in addition to the usual periodic and terminal captures.
+func (s *cacheSession) scheduleGenerationSnapshots() {
+	offsets := prefillSnapshotOffsets(len(s.inputs))
+	for i := len(s.prefill) - 1; i >= 0; i-- {
+		start := 0
+		if i > 0 {
+			start = s.prefill[i-1]
+		}
+		if end := s.prefill[i]; end-start == prefillChunkSize() {
+			offsets = append(offsets, end)
+			break
+		}
+	}
+	s.schedulePrefillSnapshots(offsets)
+}
+
 // Prepare tokenizes the prompt and validates it against the model's
 // context length. It is safe to call from any goroutine. On success it
 // populates request.Tokens and adjusts request.Options.NumPredict.
 func (r *Runner) Prepare(request *request) (err error) {
 	if r.Model == nil {
 		return errors.New("model not loaded")
+	}
+	if request.JSONDocument {
+		if _, ok := r.Model.(model.GroundingModel); !ok {
+			return errors.New("model does not support grounding document output")
+		}
+		if request.Logprobs {
+			return errors.New("document output does not support logprobs")
+		}
 	}
 
 	// Launched first so the compile overlaps tokenization and media
@@ -64,6 +145,14 @@ func (r *Runner) Prepare(request *request) (err error) {
 		}
 		tokens, items = prepared.Tokens, bound
 		request.Layout = prepared.Layout
+	}
+
+	if validator, ok := r.Model.(model.PromptTokenValidator); ok {
+		for _, token := range tokens {
+			if err := validator.ValidatePromptToken(token); err != nil {
+				return err
+			}
+		}
 	}
 
 	if len(tokens) == 0 {
@@ -106,6 +195,7 @@ type prefillCursor struct {
 	session             *cacheSession
 	spec                *speculationSession
 	media               *requestMedia
+	grounding           model.GroundingState
 	processed, position int
 	started             time.Time
 }
@@ -118,15 +208,7 @@ func (r *Runner) newPrefill(session *cacheSession, spec *speculationSession, med
 	// Request periodic snapshots during prefill and near the end of the
 	// prompt so that long prompts can be partially restored and
 	// thinking/generation can be retried without full reprocessing.
-	var snapshotOffsets []int
-	for offset := prefillSnapshotInterval; offset < len(session.inputs); offset += prefillSnapshotInterval {
-		snapshotOffsets = append(snapshotOffsets, offset)
-	}
-	const preThinking = 4
-	if end := len(session.inputs) - preThinking; end > 0 {
-		snapshotOffsets = append(snapshotOffsets, end)
-	}
-	session.schedulePrefillSnapshots(snapshotOffsets)
+	session.scheduleGenerationSnapshots()
 	// Free restored items' buffers now: on a full cache hit the loop never runs.
 	media.free(p.position)
 	return p
@@ -144,20 +226,35 @@ func (p *prefillCursor) step(ctx context.Context) (bool, error) {
 	if len(tokens)-p.processed <= 1 {
 		return true, nil
 	}
-	n := p.media.extendChunk(p.position, min(prefillChunkSize(), len(tokens)-p.processed-1), len(p.session.inputs)-1)
+	var n int
+	if plan := p.session.prefill; len(plan) > 0 {
+		i, atEnd := slices.BinarySearch(plan, p.position)
+		if atEnd {
+			i++
+		}
+		n = plan[i] - p.position
+	} else {
+		chunk := min(prefillChunkSize(), len(tokens)-p.processed-1)
+		n = p.media.extendChunk(p.position, chunk, len(p.session.inputs)-1)
+	}
+	var captureErr error
 	mlx.Scoped(func() {
 		chunkIDs := mlx.FromValues(tokens[p.processed:p.processed+n], 1, n)
 		chunkMedia := p.media.batchMedia(p.position, n)
-		auxHidden := mlx.ScopedArrays(func() []*mlx.Array {
-			_, auxHidden := p.r.Model.Forward(&batch.Batch{
-				InputIDs:     chunkIDs,
-				SeqOffsets:   []int32{int32(p.position)},
-				SeqQueryLens: []int32{int32(n)},
-				Media:        chunkMedia,
-				Layout:       p.media.rowLayout(),
-			}, cache.Layers(p.session.caches))
+		b := &batch.Batch{
+			InputIDs:     chunkIDs,
+			SeqOffsets:   []int32{int32(p.position)},
+			SeqQueryLens: []int32{int32(n)},
+			Media:        chunkMedia,
+			Layout:       p.media.rowLayout(),
+		}
+		forward := mlx.ScopedArrays(func() []*mlx.Array {
+			hidden, auxHidden := p.r.Model.Forward(b, cache.Layers(p.session.caches))
+			if p.grounding != nil {
+				return []*mlx.Array{auxHidden, hidden}
+			}
 			return []*mlx.Array{auxHidden}
-		})[0]
+		})
 		var state []*mlx.Array
 		for _, c := range p.session.caches {
 			if c != nil {
@@ -167,13 +264,21 @@ func (p *prefillCursor) step(ctx context.Context) (bool, error) {
 		mlx.Eval(state...)
 		// Report to the drafter only after the chunk's eval: a draft
 		// flush evaluates.
-		p.spec.committed(chunkIDs, auxHidden, p.position, chunkMedia)
+		p.spec.committed(chunkIDs, forward[0], p.position, chunkMedia)
+		if p.grounding != nil {
+			// Combining images releases their individual feature handles. The
+			// drafter must borrow its own handles before that ownership change.
+			captureErr = p.grounding.CapturePrefill(b, forward[1])
+		}
 		// Freed after committed so the drafter can capture rows its
 		// deferred flush still embeds.
 		p.media.free(p.position + n)
 	})
 	p.processed += n
 	p.position += n
+	if captureErr != nil {
+		return false, captureErr
+	}
 	slog.Info("Prompt processing progress", "processed", p.processed, "total", len(tokens))
 	logutil.TraceContext(ctx, "mlx prompt forward", "processed", p.processed, "total", len(tokens), "tokens", n, "memory", mlx.Memory{})
 	mlx.ClearCache()
@@ -212,14 +317,16 @@ type generationOutput struct {
 	limit, generated int
 	started          time.Time
 	final            CompletionResponse
+	document         bool
 }
 
 func newGenerationOutput(r *Runner, request request, session *cacheSession, promptEval time.Duration) *generationOutput {
 	cached := len(session.inputs) - len(session.remaining)
 	return &generationOutput{
 		r: r, session: session, limit: request.Options.NumPredict, started: time.Now(),
-		detok: detokenizer{tokenizer: r.Tokenizer, wantLogprobs: request.SamplerOpts.Logprobs, wantTopLogprobs: request.SamplerOpts.TopLogprobs},
-		final: CompletionResponse{Done: true, DoneReason: 1, PromptEvalCount: len(request.Tokens), PromptEvalCachedCount: &cached, PromptEvalDuration: promptEval},
+		document: request.JSONDocument,
+		detok:    detokenizer{tokenizer: r.Tokenizer, wantLogprobs: request.SamplerOpts.Logprobs, wantTopLogprobs: request.SamplerOpts.TopLogprobs},
+		final:    CompletionResponse{Done: true, DoneReason: 1, PromptEvalCount: len(request.Tokens), PromptEvalCachedCount: &cached, PromptEvalDuration: promptEval},
 	}
 }
 
@@ -243,6 +350,9 @@ func (o *generationOutput) consume(results []sampler.Result) ([]CompletionRespon
 			done = true
 			stream = i + 1
 		}
+	}
+	if o.document {
+		return nil, done
 	}
 	var responses []CompletionResponse
 	for _, res := range results[:stream] {
