@@ -15,11 +15,14 @@ import (
 const weightsTableTag = "b12973"
 
 // unsupportedWeight is one ggml tensor type a peer's backend refuses to
-// compute. Over RPC the head never finds out: ggml-rpc.cpp's
-// ggml_backend_rpc_device_supports_op returns true for everything (there is no
-// RPC command to ask the peer), so llama.cpp places those layers on the peer
-// anyway and the peer's ggml-rpc-server aborts at warm-up with "unsupported op"
-// (#54). On a single machine the same check sends them to the CPU instead.
+// compute. Before RPC protocol 11.0 the head never found out:
+// ggml_backend_rpc_device_supports_op returned true for everything (there was
+// no RPC command to ask the peer), so llama.cpp placed those layers on the
+// peer anyway and the peer's ggml-rpc-server aborted at warm-up with
+// "unsupported op" (#54). At weightsTableTag llama-server can ask
+// (RPC_CMD_SUPPORTS_OP), but placement picks the peers and the tensor split
+// from this table before it starts, so a peer that can't run the format is
+// left out first. On a single machine the same check sends them to the CPU.
 type unsupportedWeight struct {
 	backend  string // ml.DeviceInfo.Library, as peers advertise it per device
 	ggmlType string // GGML_TYPE_* without the prefix, e.g. "NVFP4"
