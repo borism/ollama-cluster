@@ -10,7 +10,7 @@ package cluster
 // advertise them and placement only pairs peers whose major matches and whose
 // minor is no higher than ours.
 const (
-	RPCLlamaCppTag = "b12257"
-	RPCProtoMajor  = 9
+	RPCLlamaCppTag = "b12973"
+	RPCProtoMajor  = 11
 	RPCProtoMinor  = 0
 )

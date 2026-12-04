@@ -11,7 +11,7 @@ How `.github/workflows/release.yaml` and `scripts/install.sh` work for
   `ubuntu-24.04-arm`, then assembled and split per arch (`linux-build`)
   the way `scripts/build_linux.sh` does:
   - amd64: CPU, CUDA 12, CUDA 13, Vulkan; ROCm 7.2 as a separate extra.
-  - arm64: CPU, CUDA 12, CUDA 13; JetPack 5 and 6 as separate extras.
+  - arm64: CPU, CUDA 12, CUDA 13; JetPack 6 as a separate extra.
 
   **No MLX engine on Linux** (upstream builds `mlx_cuda_v13` with a
   200 GB swap file; a hosted runner can't). No registry layer cache
@@ -96,7 +96,7 @@ Linux):
 
 - `ollama-linux-amd64.tar.zst`, `ollama-linux-arm64.tar.zst` -- CPU,
   CUDA, Vulkan
-- `ollama-linux-amd64-rocm.tar.zst`, `ollama-linux-arm64-jetpack5.tar.zst`,
+- `ollama-linux-amd64-rocm.tar.zst`,
   `ollama-linux-arm64-jetpack6.tar.zst` -- extras, extracted over the
   main tarball
 - `ollama-darwin.tgz` (universal)

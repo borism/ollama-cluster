@@ -195,7 +195,6 @@ jobs:
           - { arch: arm64, target: llama-server-cpu }
           - { arch: arm64, target: llama-server-cuda_v12 }
           - { arch: arm64, target: llama-server-cuda_v13 }
-          - { arch: arm64, target: llama-server-cuda_jetpack5 }
           - { arch: arm64, target: llama-server-cuda_jetpack6 }
           - { arch: arm64, target: go }
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
@@ -263,7 +262,7 @@ jobs:
           if [ ${{ matrix.arch }} = amd64 ]; then
             for d in vulkan rocm_v7_2; do test -d pkg/lib/ollama/$d; done
           else
-            for d in cuda_jetpack5 cuda_jetpack6; do test -d pkg/lib/ollama/$d; done
+            for d in cuda_jetpack6; do test -d pkg/lib/ollama/$d; done
           fi
       - name: Split into release tarballs
         # Same split as scripts/build_linux.sh: GPU extras that most machines
@@ -277,7 +276,6 @@ jobs:
             tar c -C pkg --owner 0 --group 0 lib/ollama/rocm_v7_2 | zstd -19 -T0 >dist/ollama-linux-$A-rocm.tar.zst
           else
             tar c -C pkg --owner 0 --group 0 --exclude 'lib/ollama/cuda_jetpack*' bin lib | zstd -19 -T0 >dist/ollama-linux-$A.tar.zst
-            tar c -C pkg --owner 0 --group 0 lib/ollama/cuda_jetpack5 | zstd -19 -T0 >dist/ollama-linux-$A-jetpack5.tar.zst
             tar c -C pkg --owner 0 --group 0 lib/ollama/cuda_jetpack6 | zstd -19 -T0 >dist/ollama-linux-$A-jetpack6.tar.zst
           fi
           ls -l dist
@@ -328,7 +326,6 @@ jobs:
             dist/ollama-linux-amd64.tar.zst
             dist/ollama-linux-amd64-rocm.tar.zst
             dist/ollama-linux-arm64.tar.zst
-            dist/ollama-linux-arm64-jetpack5.tar.zst
             dist/ollama-linux-arm64-jetpack6.tar.zst
             dist/ollama-darwin.tgz
             dist/Ollama-darwin.zip
