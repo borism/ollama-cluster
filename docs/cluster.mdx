@@ -341,18 +341,25 @@ about 0.03-0.05.
 
 Not every GPU backend can compute every quantization format. On one machine
 that costs nothing: llama.cpp asks the backend, and layers it can't run go to
-the CPU. Over RPC it can't ask: at the bundled llama.cpp (b12973) the RPC
-protocol has no command for it and a remote device claims to support
-everything (`ggml_backend_rpc_device_supports_op` in `ggml-rpc.cpp`). The
-head would place the layers on the peer anyway, and the peer's
-`ggml-rpc-server` would abort at warm-up with `unsupported op 'MUL_MAT'`.
+the CPU. Older RPC protocols couldn't ask: a remote device claimed to
+support everything, so the head placed the layers on the peer anyway and the
+peer's `ggml-rpc-server` aborted at warm-up with `unsupported op 'MUL_MAT'`
+([#54](https://github.com/borism/ollama-cluster/issues/54)). RPC protocol
+11.0, which the bundled llama.cpp (b12973) speaks, adds a command for it
+(`RPC_CMD_SUPPORTS_OP`, used by `ggml_backend_rpc_device_supports_op` in
+`ggml-rpc.cpp`), so the head's `llama-server` can now ask the peer while it
+loads. By the source, a weight the peer refuses then falls back to the next
+buffer type in the list, the head's CPU (`select_weight_buft` in
+`llama-model-loader.cpp`). That has not been run on hardware at b12973.
 
-So the head checks the model's tensor types against the backend each peer
-reports for its devices (`backend` in the beacon: `CUDA`, `ROCm`, `Metal`,
-`Vulkan`) before placing layers, using the table below, and leaves out the
-peers that can't run them, with a `cluster: not placing layers on a peer that
-cannot run this model's format` line in the server log naming the format, the
-peer and the reason. A peer that doesn't report a backend is used as before.
+Placement doesn't ask. It picks the peers and the `--tensor-split` before
+`llama-server` starts, so it checks the model's tensor types against the
+backend each peer reports for its devices (`backend` in the beacon: `CUDA`,
+`ROCm`, `Metal`, `Vulkan`), using the table below, and leaves out the peers
+that can't run them before any layers are assigned to them, with a `cluster:
+not placing layers on a peer that cannot run this model's format` line in the
+server log naming the format, the peer and the reason. A peer that doesn't
+report a backend is used as before.
 Peers set by hand with `rpc_servers` aren't checked.
 
 | Format | Backend | Status |
@@ -498,8 +505,9 @@ per-model breakdown and caveats.
 ## Current limitations
 
 - Hub-and-spoke only (see above) — no multi-hop mesh across peers.
-- The head can't ask a peer which model formats it can run, so it uses a
-  fixed table instead (see [Model formats and
+- Placement doesn't ask a peer which model formats it can run (llama.cpp
+  can, but only once `llama-server` has started), so it uses a fixed table
+  to choose peers (see [Model formats and
   backends](#model-formats-and-backends)). NVFP4 models don't use Mac
   peers.
 - Placement weighs each peer's self-reported load and a measured
