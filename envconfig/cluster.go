@@ -107,6 +107,15 @@ func ClusterMinSpill() float64 {
 	return f
 }
 
+// ClusterRelay turns on forwarding for other nodes: this instance opens an
+// extra port per peer it reaches over a fast link and advertises it, so a
+// head with only a slow path to that peer can go through this instance
+// (cluster.Config.Relay). Off by default; read from the environment only. The
+// relay is as unauthenticated as RPC itself.
+func ClusterRelay() bool {
+	return Bool("OLLAMA_CLUSTER_RELAY")()
+}
+
 // ClusterSources reports where each cluster setting's value comes from:
 // "env", "config" (server.json) or "default". Keys are the
 // api.ClusterConfig JSON names.

@@ -443,6 +443,9 @@ func selectWaterFill(usable []Peer, shortfall uint64) []string {
 		// a zero rate that a network hiccup could then divide by.
 		rates[i] = math.Max(0.05, 1-p.Load)
 		links[i] = p.Latency.Seconds()
+		if p.Route.Via != "" {
+			links[i] = p.Route.Latency.Seconds()
+		}
 		caps[i] = float64(peerFreeMemory(p)) / float64(shortfall)
 	}
 	fracs := waterFill(rates, links, caps)
@@ -468,11 +471,9 @@ func selectWaterFill(usable []Peer, shortfall uint64) []string {
 	return addrs
 }
 
-// rpcAddr is how a peer's ggml-rpc-server appears in --rpc. JoinHostPort
-// brackets an IPv6 host ("[2001:db8::1]:50052"); usablePeer keeps a peer at
-// an address --rpc can't take (rpcHostProblem) from ever getting here.
+// rpcAddr is how a peer's ggml-rpc-server appears in --rpc (Peer.RPCAddr).
 func rpcAddr(p Peer) string {
-	return net.JoinHostPort(p.Addr, strconv.Itoa(p.RPCPort))
+	return p.RPCAddr()
 }
 
 // rpcIPv6 is whether llama.cpp's RPC transport at LLAMA_CPP_VERSION can
@@ -588,33 +589,42 @@ const rpcCmdHello = 14
 // zero) keeps the connection plain TCP; the worker just reads HELLO, answers
 // and sees us hang up.
 func DialRPC(addr string) error {
+	_, err := rpcHello(addr)
+	return err
+}
+
+// rpcHello is DialRPC that also returns how long the HELLO exchange took
+// (request written to reply read, not counting the connect). Through a relay
+// that is the whole path, which a bare connect to the relay is not.
+func rpcHello(addr string) (time.Duration, error) {
 	conn, err := net.DialTimeout("tcp", addr, probeTimeout)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(rpcHelloTimeout)); err != nil {
-		return err
+		return 0, err
 	}
 
 	// | cmd (1) | size (8) | rpc_msg_hello_req: conn_caps (24) |
+	start := time.Now()
 	req := make([]byte, 1+8+rpcConnCapsSize)
 	req[0] = rpcCmdHello
 	binary.LittleEndian.PutUint64(req[1:], rpcConnCapsSize)
 	if _, err := conn.Write(req); err != nil {
-		return fmt.Errorf("rpc hello: %w", err)
+		return 0, fmt.Errorf("rpc hello: %w", err)
 	}
 
 	// | size (8) | rpc_msg_hello_rsp: major, minor, patch, padding (4) + conn_caps (24) |
 	rsp := make([]byte, 8+4+rpcConnCapsSize)
 	if _, err := io.ReadFull(conn, rsp); err != nil {
-		return fmt.Errorf("rpc hello: %w", err)
+		return 0, fmt.Errorf("rpc hello: %w", err)
 	}
 	if size := binary.LittleEndian.Uint64(rsp); size != 4+rpcConnCapsSize {
-		return fmt.Errorf("rpc hello: unexpected reply size %d", size)
+		return 0, fmt.Errorf("rpc hello: unexpected reply size %d", size)
 	}
 	if major, minor := int(rsp[8]), int(rsp[9]); major != RPCProtoMajor || minor > RPCProtoMinor {
-		return fmt.Errorf("rpc hello: worker speaks protocol %d.%d, this node needs %d.%d", major, minor, RPCProtoMajor, RPCProtoMinor)
+		return 0, fmt.Errorf("rpc hello: worker speaks protocol %d.%d, this node needs %d.%d", major, minor, RPCProtoMajor, RPCProtoMinor)
 	}
-	return nil
+	return time.Since(start), nil
 }

@@ -1177,8 +1177,15 @@ type ClusterPeer struct {
 	// BandwidthMbps is our own last-measured one-way throughput to this
 	// peer, in megabits/sec -- a timed payload push, not a spec-sheet
 	// number (see cluster.Peer.BandwidthMbps). Zero until first measured.
-	BandwidthMbps float64   `json:"bandwidth_mbps,omitempty"`
-	LastSeen      time.Time `json:"last_seen"`
+	BandwidthMbps float64 `json:"bandwidth_mbps,omitempty"`
+	// Via is the ID of the peer whose relay this node reaches the peer
+	// through, and RelayAddr the "host:port" it uses there; both are empty
+	// for a direct route. While set, LatencyMs and BandwidthMbps are the
+	// figures for that route, not for Addr. Servers without relay support
+	// leave them out.
+	Via       string    `json:"via,omitempty"`
+	RelayAddr string    `json:"relay_addr,omitempty"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 // ClusterDevice is one GPU (or CPU) a [ClusterPeer] reports as available.

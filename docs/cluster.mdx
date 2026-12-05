@@ -409,6 +409,46 @@ ollama pull flint:40b-a2b-q4_1
 On an NVIDIA head with an M2 Max peer it loaded 41% on the head GPU, 59% on
 the Mac and 0% on CPU, and generated 51.7 tok/s.
 
+## Reaching a peer through another peer (relay)
+
+The head talks to each worker directly, so a worker that the head reaches only
+over a slow link (Wi-Fi) stays slow even when another peer reaches that worker
+over a fast one (a Thunderbolt cable between two Macs). A relay lets that other
+peer pass the head's connection along.
+
+Turn it on, on the peer with the fast link, with `OLLAMA_CLUSTER_RELAY=1`
+before `ollama serve` starts (off by default; there is no `ollama cluster set`
+key for it). That peer then opens one extra TCP port for each peer it reaches
+at 1000 Mbps or more, and lists the ports in its discovery beacon. Nothing is
+needed on the head or the worker: a head that sees the relay times an RPC
+handshake through it, and uses it for that worker only when it is clearly
+better than the direct address, at least twice as good in latency or
+bandwidth and not twice as bad in the other. Bandwidth through a relay is the
+smaller of the head's measurement to the relay peer and the relay's own
+figure. `ollama cluster ls` shows such a peer as `<host:port> via <id>`, and
+`GET /api/cluster/peers` has `via` and `relay_addr` for it, with the latency
+and bandwidth of the route in use.
+
+In one test, a worker the head reached only over Wi-Fi processed prompts
+several times faster through a relay on a peer with a Thunderbolt link to it.
+Generation speed barely changed, since the worker's own GPU limits it, not the
+link.
+
+Things to know:
+
+- **No authentication or encryption**, same as RPC (see Security). Anyone who
+  can reach a relay port can talk to the worker behind it. It is bound on every
+  IPv4 interface, like the worker itself.
+- **The relay is a single point of failure** for the peers behind it. If it
+  stops, a head falls back to the direct address after a few missed probes; a
+  load already running through it fails like any lost peer.
+- Relays are never chained: a relay forwards only to peers it reaches directly,
+  and a head never relays through a peer that it reaches by relay.
+- The relay connects to the worker only when a head connects to it, since the
+  worker serves one client at a time.
+- The relay node needs the worker's bandwidth measurement (taken every 5
+  minutes), so a relay appears several minutes after startup.
+
 ## RDMA over Thunderbolt (macOS)
 
 Peers talk over TCP by default. Two Apple silicon Macs connected directly by a
@@ -424,7 +464,8 @@ so RDMA and non-RDMA machines mix freely in one cluster. Set
 
 ## Environment variables
 
-Each of these (except `OLLAMA_CLUSTER_PORT` and `OLLAMA_CLUSTER_MIN_SPILL`)
+Each of these (except `OLLAMA_CLUSTER_PORT`, `OLLAMA_CLUSTER_MIN_SPILL` and
+`OLLAMA_CLUSTER_RELAY`)
 can also be set with `ollama cluster on/off/set`, which saves it in the
 server's `~/.ollama/server.json` under the key in parentheses. An environment
 variable that is set always wins over the saved value; `ollama cluster status`
@@ -439,6 +480,7 @@ shows which one applies.
 | `OLLAMA_CLUSTER_SEEDS` (`cluster_seeds`) | none | Comma-separated `host:port` list of peers to unicast directly to, for reaching machines outside this host's broadcast domain (a different subnet or VLAN — broadcast discovery doesn't cross those). Not needed on a flat LAN. |
 | `OLLAMA_CLUSTER_PLACEMENT` (`cluster_placement`) | `waterfill` | How candidate peers are chosen when more than one has spare capacity: `waterfill` weighs peers by measured load and latency and considers every usable one; `greedy` instead just ranks by free memory and adds peers until the shortfall's covered. With one local GPU, the model is then laid out local-first (see "Which peers get weights" below), so a candidate that isn't needed gets nothing and is dropped. |
 | `OLLAMA_CLUSTER_MIN_SPILL` | `0` (off) | Largest share of a model, from 0 to 1 (such as `0.05`), to leave on the CPU instead of spilling it onto peers; see "Leaving a small shortfall on the CPU" above. `0` always spills. Experimental: the right value isn't measured yet. |
+| `OLLAMA_CLUSTER_RELAY` | off | Forward other peers' connections to peers this machine reaches over a fast link; see "Reaching a peer through another peer (relay)". Environment only. |
 | `OLLAMA_CLUSTER_CACHE_GB` (`cluster_cache_gb`) | unset (no cap) | Cap on the tensor cache a sharing machine keeps in `~/.ollama/models/rpc/`: weights peers loaded onto it, so loading the same model again skips the network. Unset, the cache grows until the disk is down to its free-space floor, 5% of the volume, but never under 10 GiB or over 15 GiB; set, it is also held to that many GB. Either way the oldest files go first, checked every minute, and files that don't match their hash (a write cut short) are deleted. If the free space can't be read, an unset cap is treated as 32 GB for that check. A big download (`ollama pull`) that outruns the check can still use up the floor. `0` turns the cache off. |
 
 ## Per-request overrides
@@ -504,7 +546,8 @@ per-model breakdown and caveats.
 
 ## Current limitations
 
-- Hub-and-spoke only (see above) — no multi-hop mesh across peers.
+- Hub-and-spoke only (see above) — no multi-hop mesh across peers. The
+  opt-in relay adds one hop through a single peer, never more.
 - Placement doesn't ask a peer which model formats it can run (llama.cpp
   can, but only once `llama-server` has started), so it uses a fixed table
   to choose peers (see [Model formats and

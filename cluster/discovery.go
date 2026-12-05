@@ -35,6 +35,9 @@ type announcement struct {
 	ProtoMinor int             `json:"proto_minor"`
 	Version    string          `json:"version,omitempty"`
 	Load       float64         `json:"load"`
+	// Relays is optional: older nodes ignore it and a beacon without it
+	// decodes as before.
+	Relays []Relay `json:"relays,omitempty"`
 }
 
 // Table is a thread-safe, live set of peers seen via discovery beacons.
@@ -58,6 +61,9 @@ type Table struct {
 	// off.
 	links  map[string]linkStat
 	bwPort int
+
+	// relayLn is this node's open relay port per target peer ID (see relay.go).
+	relayLn map[string]net.Listener
 }
 
 // Stopped is closed once discovery has shut down after its context was
@@ -138,6 +144,7 @@ func (t *Table) observe(p Peer) {
 		p.Addr = existing.Addr
 		p.Latency = existing.Latency
 		p.BandwidthMbps = existing.BandwidthMbps
+		p.Route = existing.Route
 	}
 	t.peers[p.ID] = p
 }
@@ -258,6 +265,9 @@ func Start(ctx context.Context, cfg Config) (*Table, error) {
 	go listenLoop(ctx, conn, cfg, t)
 	go probeLoop(ctx, t)
 	go bandwidthLoop(ctx, t, cfg.Port)
+	if cfg.Relay {
+		go relayLoop(ctx, t)
+	}
 	go acceptBandwidthConns(ctx, bwLn)
 
 	go func() {
@@ -396,6 +406,7 @@ func broadcastLoop(ctx context.Context, conn *net.UDPConn, cfg Config, t *Table)
 		dsts := append(broadcastAddrs(cfg.Port), resolveSeeds(cfg.Seeds)...)
 
 		a := selfAnnouncement(cfg)
+		a.Relays = t.relayAds()
 		t.updateSelf(Peer{
 			ID:         a.ID,
 			RPCPort:    a.RPCPort,
@@ -487,6 +498,7 @@ func probeOnce(t *Table) {
 		}(p)
 	}
 	wg.Wait()
+	relayOnce(t) // after the direct addresses are settled: a relay is compared with them
 }
 
 // probePeer dials every one of p's candidate addresses concurrently,
@@ -701,6 +713,7 @@ func listenLoop(ctx context.Context, conn *net.UDPConn, cfg Config, t *Table) {
 			ProtoMinor: a.ProtoMinor,
 			Version:    a.Version,
 			Load:       a.Load,
+			Relays:     a.Relays,
 			LastSeen:   time.Now(),
 		})
 	}
