@@ -33,11 +33,6 @@ BASE=${SYNC_BASE:-origin/main}
 TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$'
 EXIT_CONFLICT=3 EXIT_CHECKS=4 EXIT_NOTHING=5
 
-# Appended to every PR body (the repo's PRs end this way).
-PR_FOOTER='🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-https://claude.ai/code/session_019eiDSNTPyJ5RvtGaxkC2Ds'
-
 # ---------------------------------------------------------------------------
 # CONFLICT RULES. A conflicted file is resolved by the first rule that applies;
 # anything else stops the script (exit 3) for a human.
@@ -367,8 +362,6 @@ BODY=$OUT/pr-body.md
     echo; echo "## Plan"; echo
     echo "This is an rc tag. When the next tag of this release is out, run the script again; it merges that tag into this branch (still \`--no-ff\`, no squash, no rebase) and re-checks \`LLAMA_CPP_VERSION\`." ;;
   esac
-  echo
-  echo "$PR_FOOTER"
 } > "$BODY"
 echo "$branch" > "$OUT/branch"
 
