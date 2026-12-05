@@ -168,8 +168,10 @@ func relayTestTable(t *testing.T, direct link, relayBW float64) *Table {
 	n, _ := strconv.Atoi(port)
 	return NewStaticTable(
 		Peer{ID: "p", Addr: "192.0.2.9", RPCPort: 50052, Latency: direct.latency, BandwidthMbps: direct.mbps},
-		Peer{ID: "r", Addr: "127.0.0.1", RPCPort: 50052, BandwidthMbps: 5000,
-			Relays: []Relay{{Peer: "p", Port: n, BandwidthMbps: relayBW}}},
+		Peer{
+			ID: "r", Addr: "127.0.0.1", RPCPort: 50052, BandwidthMbps: 5000,
+			Relays: []Relay{{Peer: "p", Port: n, BandwidthMbps: relayBW}},
+		},
 	)
 }
 
@@ -215,7 +217,7 @@ func TestRelayPeerUsedOnlyPastMargin(t *testing.T) {
 	r2 := tbl.peers["r"]
 	r2.Relays = []Relay{{Peer: "p", Port: 1}} // nothing listens on port 1
 	tbl.peers["r"] = r2
-	for i := 0; i < linkFailLimit; i++ {
+	for i := range linkFailLimit {
 		relayPeer(tbl, tbl.peers["p"])
 		if got := routeOf(tbl, "p").Via; (got == "r") != (i < linkFailLimit-1) {
 			t.Fatalf("after %d failed probes route via %q", i+1, got)
