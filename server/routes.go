@@ -45,6 +45,7 @@ import (
 	"github.com/borism/ollama-cluster/logutil"
 	"github.com/borism/ollama-cluster/manifest"
 	"github.com/borism/ollama-cluster/middleware"
+	"github.com/borism/ollama-cluster/mlxrunner"
 	"github.com/borism/ollama-cluster/model/parsers"
 	"github.com/borism/ollama-cluster/model/renderers"
 	"github.com/borism/ollama-cluster/template"
@@ -2532,6 +2533,9 @@ func Serve(ln net.Listener) error {
 	}
 
 	if !envconfig.NoPrune() {
+		if err := mlxrunner.PruneCache(); err != nil {
+			slog.Warn("KV cache cleanup deferred", "error", err)
+		}
 		if _, err := manifest.Manifests(false); err != nil {
 			slog.Warn("corrupt manifests detected, skipping prune operation.  Re-pull or delete to clear", "error", err)
 		} else {
