@@ -323,6 +323,7 @@ func currentClusterConfig(ctx context.Context) api.ClusterConfig {
 		Seeds:          strings.Join(envconfig.ClusterSeeds(), ","),
 		ShareDevices:   strings.Join(envconfig.ClusterShareDevices(), ","),
 		Placement:      cmp.Or(envconfig.ClusterPlacement(), "waterfill"),
+		Relay:          envconfig.ClusterRelay(),
 		CacheGB:        cacheGB,
 		CacheUsedBytes: llm.RPCCacheBytes(envconfig.Models()),
 		Sources:        envconfig.ClusterSources(),
@@ -381,6 +382,9 @@ func (s *Server) UpdateClusterConfigHandler(c *gin.Context) {
 			return
 		}
 		set["cluster_placement"] = *req.Placement
+	}
+	if req.Relay != nil {
+		set["cluster_relay"] = *req.Relay
 	}
 	if req.CacheAuto != nil && *req.CacheAuto {
 		if req.CacheGB != nil {
