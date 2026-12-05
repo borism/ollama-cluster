@@ -14,9 +14,9 @@ func TestClusterMenuCacheKeepsLastGood(t *testing.T) {
 		t.Fatal("known before the server ever answered")
 	}
 
-	c.Apply(&api.ClusterConfig{Enabled: true, Share: true}, nil)
+	c.Apply(&api.ClusterConfig{Enabled: true, Share: true, Relay: true}, nil)
 	c.Apply(nil, errors.New("timeout"))
-	if !c.Known || !c.Cfg.Enabled || !c.Cfg.Share {
+	if !c.Known || !c.Cfg.Enabled || !c.Cfg.Share || !c.Cfg.Relay {
 		t.Fatalf("a failed request blanked the last settings: %+v known=%v", c.Cfg, c.Known)
 	}
 

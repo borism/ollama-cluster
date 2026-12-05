@@ -4,6 +4,7 @@ static NSMenu *clusterMenu;
 static NSMenuItem *clusterStatusItem;
 static NSMenuItem *clusterModeItem;
 static NSMutableArray<NSMenuItem *> *clusterShareItems;
+static NSMenuItem *clusterRelayItem;
 static NSMenuItem *clusterPlacementItem;
 static NSMenuItem *clusterWaterfillItem;
 static NSMenuItem *clusterGreedyItem;
@@ -35,6 +36,10 @@ static NSString *clusterToolTip(bool on, bool locked, NSString *envVar) {
     clusterModeItem = clusterItem(@"Cluster Mode", @selector(toggleClusterMode:), self);
     [menu addItem:clusterModeItem];
     clusterShareItems = [[NSMutableArray alloc] init]; // filled in by refreshClusterMenuState
+
+    // OLLAMA_CLUSTER_RELAY: lets other computers reach a peer through this one.
+    clusterRelayItem = clusterItem(@"Relay for other computers", @selector(toggleClusterRelay:), self);
+    [menu addItem:clusterRelayItem];
 
     // OLLAMA_CLUSTER_PLACEMENT: a pick-one submenu, checkmarked like any other.
     NSMenu *placement = [[NSMenu alloc] init];
@@ -71,14 +76,16 @@ static NSString *clusterToolTip(bool on, bool locked, NSString *envVar) {
 }
 
 - (void)drawClusterMenuState {
-    bool enabled = false, share = false, greedy = false;
-    bool enabledLocked = false, shareLocked = false, placementLocked = false;
+    bool enabled = false, share = false, greedy = false, relay = false;
+    bool enabledLocked = false, shareLocked = false, placementLocked = false, relayLocked = false;
     // Known once the server has answered; before that, nothing is shown as on or off.
-    BOOL reachable = ClusterMenuState(&enabled, &share, &greedy, &enabledLocked, &shareLocked, &placementLocked);
+    BOOL reachable = ClusterMenuState(&enabled, &share, &greedy, &relay, &enabledLocked, &shareLocked, &placementLocked, &relayLocked);
 
     [clusterStatusItem setHidden:reachable];
     [clusterModeItem setState:!reachable ? NSControlStateValueMixed : enabled ? NSControlStateValueOn : NSControlStateValueOff];
     [clusterModeItem setToolTip:clusterToolTip(enabled, enabledLocked, @"OLLAMA_CLUSTER")];
+    [clusterRelayItem setState:!reachable ? NSControlStateValueMixed : relay ? NSControlStateValueOn : NSControlStateValueOff];
+    [clusterRelayItem setToolTip:clusterToolTip(relay, relayLocked, @"OLLAMA_CLUSTER_RELAY")];
     [clusterPlacementItem setToolTip:placementLocked ? @"Set by the OLLAMA_CLUSTER_PLACEMENT environment variable" : nil];
 
     // One switch per GPU, rebuilt each time as GPUs and share_devices can change.
@@ -111,6 +118,7 @@ static NSString *clusterToolTip(bool on, bool locked, NSString *envVar) {
     // (same as Settings). Nothing is clickable until the server has answered
     // once, or when an environment variable decides the setting.
     [clusterModeItem setEnabled:reachable && !enabledLocked];
+    [clusterRelayItem setEnabled:reachable && enabled && !relayLocked];
     [clusterPlacementItem setEnabled:reachable && enabled && !placementLocked];
 }
 
@@ -121,6 +129,11 @@ static NSString *clusterToolTip(bool on, bool locked, NSString *envVar) {
 
 - (void)toggleClusterShare:(NSMenuItem *)sender {
     ToggleClusterShare((char *)[(NSString *)[sender representedObject] UTF8String]);
+    [self drawClusterMenuState];
+}
+
+- (void)toggleClusterRelay:(NSMenuItem *)sender {
+    SetClusterRelay([sender state] != NSControlStateValueOn);
     [self drawClusterMenuState];
 }
 

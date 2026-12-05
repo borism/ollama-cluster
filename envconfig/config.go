@@ -398,6 +398,7 @@ type serverConfigData struct {
 	ClusterShareDevices *string `json:"cluster_share_devices,omitempty"`
 	ClusterPlacement    *string `json:"cluster_placement,omitempty"`
 	ClusterCacheGB      *uint   `json:"cluster_cache_gb,omitempty"`
+	ClusterRelay        *bool   `json:"cluster_relay,omitempty"`
 }
 
 var (

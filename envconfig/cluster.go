@@ -110,10 +110,10 @@ func ClusterMinSpill() float64 {
 // ClusterRelay turns on forwarding for other nodes: this instance opens an
 // extra port per peer it reaches over a fast link and advertises it, so a
 // head with only a slow path to that peer can go through this instance
-// (cluster.Config.Relay). Off by default; read from the environment only. The
-// relay is as unauthenticated as RPC itself.
+// (cluster.Config.Relay). Off by default. The relay is as unauthenticated as
+// RPC itself.
 func ClusterRelay() bool {
-	return Bool("OLLAMA_CLUSTER_RELAY")()
+	return clusterBool("OLLAMA_CLUSTER_RELAY", serverConfigValue(func(c serverConfigData) *bool { return c.ClusterRelay }), false)
 }
 
 // ClusterSources reports where each cluster setting's value comes from:
@@ -139,6 +139,7 @@ func ClusterSources() map[string]string {
 		"share_devices": source("OLLAMA_CLUSTER_SHARE_DEVICES", c.ClusterShareDevices != nil),
 		"placement":     source("OLLAMA_CLUSTER_PLACEMENT", c.ClusterPlacement != nil),
 		"cache_gb":      source("OLLAMA_CLUSTER_CACHE_GB", c.ClusterCacheGB != nil),
+		"relay":         source("OLLAMA_CLUSTER_RELAY", c.ClusterRelay != nil),
 	}
 }
 
