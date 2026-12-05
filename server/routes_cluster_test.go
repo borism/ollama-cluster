@@ -60,6 +60,20 @@ func TestClusterPeerToAPI(t *testing.T) {
 	}
 }
 
+// A peer reached through a relay shows which peer and address, with the
+// figures of that route; a direct peer shows neither.
+func TestClusterPeerToAPIRelayed(t *testing.T) {
+	p := cluster.Peer{Addr: "192.0.2.9", Latency: 100 * time.Millisecond, BandwidthMbps: 90,
+		Route: cluster.Route{Via: "relay-1", Addr: "192.0.2.5:40000", Latency: 2 * time.Millisecond, BandwidthMbps: 4000}}
+	got := clusterPeerToAPI(p)
+	if got.Via != "relay-1" || got.RelayAddr != "192.0.2.5:40000" || got.LatencyMs != 2 || got.BandwidthMbps != 4000 || got.Addr != "192.0.2.9" {
+		t.Errorf("relayed peer = %+v", got)
+	}
+	if d := clusterPeerToAPI(cluster.Peer{Latency: time.Millisecond}); d.Via != "" || d.RelayAddr != "" {
+		t.Errorf("direct peer shows a relay: %+v", d)
+	}
+}
+
 func TestClusterPeersHandlerDisabled(t *testing.T) {
 	s := Server{sched: &Scheduler{}}
 

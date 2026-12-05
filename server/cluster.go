@@ -47,6 +47,7 @@ type clusterRunSettings struct {
 	devices  string
 	cacheGB  uint
 	cacheSet bool // false: no cap, just the disk floor
+	relay    bool
 }
 
 func newClusterRunner(ctx context.Context, sched *Scheduler) *clusterRunner {
@@ -65,6 +66,7 @@ func (r *clusterRunner) apply() {
 		share:   envconfig.ClusterShare(true),
 		seeds:   strings.Join(envconfig.ClusterSeeds(), ","),
 		devices: strings.Join(envconfig.ClusterShareDevices(), ","),
+		relay:   envconfig.ClusterRelay(),
 	}
 	want.cacheGB, want.cacheSet = envconfig.ClusterCacheGB()
 	enabled := envconfig.Cluster()
@@ -132,6 +134,7 @@ func startCluster(parent context.Context, sched *Scheduler) (stop func()) {
 		SelfRPCPort: rpcPort,
 		SelfLoad:    sched.clusterLoad,
 		Seeds:       envconfig.ClusterSeeds(),
+		Relay:       envconfig.ClusterRelay(),
 	})
 	if err != nil {
 		slog.Warn("cluster: failed to start discovery", "error", err)
@@ -225,7 +228,7 @@ func crashedRPCPeers(errMsg, rpcServers string) []string {
 func explainRPCCrash(err error, crashed []string, peers []cluster.Peer, format cluster.ModelFormat) error {
 	describe := func(addr string) (string, string) {
 		for _, p := range peers {
-			if fmt.Sprintf("%s:%d", p.Addr, p.RPCPort) == addr {
+			if p.RPCAddr() == addr {
 				return fmt.Sprintf("%s (%s)", addr, p.Backends()), p.FormatIncompatibility(format)
 			}
 		}

@@ -125,3 +125,13 @@ func TestClusterMinSpill(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterRelay(t *testing.T) {
+	if ClusterRelay() {
+		t.Error("relay is on by default")
+	}
+	t.Setenv("OLLAMA_CLUSTER_RELAY", "1")
+	if !ClusterRelay() {
+		t.Error("OLLAMA_CLUSTER_RELAY=1 did not turn the relay on")
+	}
+}

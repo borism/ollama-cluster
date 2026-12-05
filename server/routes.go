@@ -2957,6 +2957,10 @@ func clusterPeerToAPI(p cluster.Peer) api.ClusterPeer {
 		})
 	}
 	reason := p.ProtoIncompatibility()
+	latency, mbps, via, relayAddr := p.Latency, p.BandwidthMbps, "", ""
+	if p.Route.Via != "" {
+		latency, mbps, via, relayAddr = p.Route.Latency, p.Route.BandwidthMbps, p.Route.Via, p.Route.Addr
+	}
 	return api.ClusterPeer{
 		Compatible:    reason == "",
 		Reason:        reason,
@@ -2969,8 +2973,10 @@ func clusterPeerToAPI(p cluster.Peer) api.ClusterPeer {
 		Sharing:       p.RPCPort != 0,
 		Devices:       devices,
 		Load:          p.Load,
-		LatencyMs:     float64(p.Latency.Microseconds()) / 1000,
-		BandwidthMbps: p.BandwidthMbps,
+		LatencyMs:     float64(latency.Microseconds()) / 1000,
+		BandwidthMbps: mbps,
+		Via:           via,
+		RelayAddr:     relayAddr,
 		LastSeen:      p.LastSeen,
 	}
 }

@@ -1377,9 +1377,14 @@ func ClusterListHandler(cmd *cobra.Command, args []string) error {
 			bandwidth = fmt.Sprintf("%.0f Mbps", p.BandwidthMbps)
 		}
 
+		addr := p.Addr
+		if p.Via != "" {
+			addr = fmt.Sprintf("%s via %s", p.RelayAddr, p.Via)
+		}
+
 		data = append(data, []string{
 			p.ID,
-			p.Addr,
+			addr,
 			sharing,
 			strings.Join(devices, "\n"),
 			fmt.Sprintf("%.0f%%", p.Load*100),
