@@ -6,6 +6,7 @@ import (
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/cohere2_moe"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/d1"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/decisionqwen"
+	_ "github.com/borism/ollama-cluster/mlxrunner/model/deepseek_v41"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/dflash"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/flint"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/gemma4"
