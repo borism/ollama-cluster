@@ -45,6 +45,7 @@ import (
 	"github.com/borism/ollama-cluster/logutil"
 	"github.com/borism/ollama-cluster/manifest"
 	"github.com/borism/ollama-cluster/middleware"
+	"github.com/borism/ollama-cluster/mlxrunner"
 	"github.com/borism/ollama-cluster/model/parsers"
 	"github.com/borism/ollama-cluster/model/renderers"
 	"github.com/borism/ollama-cluster/template"
@@ -1538,6 +1539,7 @@ func (s *Server) PullHandler(c *gin.Context) {
 	ch := make(chan any)
 	go func() {
 		defer close(ch)
+		defer recoverStreamPanic(c.Request.Context(), ch)
 		fn := func(r api.ProgressResponse) {
 			ch <- r
 		}
@@ -1592,6 +1594,7 @@ func (s *Server) PushHandler(c *gin.Context) {
 	ch := make(chan any)
 	go func() {
 		defer close(ch)
+		defer recoverStreamPanic(c.Request.Context(), ch)
 		fn := func(r api.ProgressResponse) {
 			ch <- r
 		}
@@ -2602,6 +2605,12 @@ func Serve(ln net.Listener) error {
 		sched.unloadAllRunners()
 		done()
 	}()
+
+	if !envconfig.NoPrune() {
+		if err := mlxrunner.PruneCache(schedCtx); err != nil {
+			slog.Warn("KV cache cleanup deferred", "error", err)
+		}
+	}
 
 	s.sched.Run(schedCtx)
 

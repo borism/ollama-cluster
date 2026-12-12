@@ -2,6 +2,7 @@ package qwen4_exp
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/borism/ollama-cluster/mlx"
 	"github.com/borism/ollama-cluster/mlxrunner/batch"
@@ -139,6 +140,16 @@ func (c *engramCache) Free() {
 
 func (c *engramCache) Offset() int { return c.offset }
 
+// EstimateMemory counts the bounded tails like recurrent state: the live
+// tails, a copy on resume or rewind, and one pair per prompt checkpoint.
+func (c *engramCache) EstimateMemory(tokens, checkpoints int) (int64, bool) {
+	if c.history == nil || c.convHistory == nil {
+		return 0, false
+	}
+	bytes := int64(c.history.NumBytes() + c.convHistory.NumBytes())
+	return bytes * int64(2+checkpoints), true
+}
+
 func (c *engramCache) PrepareSnapshots(offsets []int) {
 	if c.captured != nil {
 		panic("Engram cache: previous snapshot schedule was not drained")
@@ -169,6 +180,22 @@ func (c *engramCache) Snapshot(int) cache.Snapshot {
 		return nil
 	}
 	return newEngramSnapshot(c.history, c.convHistory, c.offset)
+}
+
+func (c *engramCache) SnapshotData(snapshot cache.Snapshot) cache.SnapshotData {
+	if snapshot == nil {
+		return cache.SnapshotData{Arrays: []*mlx.Array{c.history, c.convHistory}, End: c.offset, SequenceAxis: -1}
+	}
+	s := snapshot.(*engramSnapshot)
+	return cache.SnapshotData{Arrays: []*mlx.Array{s.history, s.convHistory}, End: s.offset, SequenceAxis: -1}
+}
+
+func (c *engramCache) RestoreData(data cache.SnapshotData, target int) bool {
+	if data.SequenceAxis != -1 || data.Start != 0 || data.End <= 0 || data.Cursor != 0 || len(data.Arrays) != 2 || slices.Contains(data.Arrays, nil) ||
+		!slices.Equal(data.Arrays[0].Dims(), []int{1, c.width}) || !slices.Equal(data.Arrays[1].Dims(), []int{1, c.convTail, c.convDim}) {
+		return false
+	}
+	return c.Restore(&engramSnapshot{history: data.Arrays[0], convHistory: data.Arrays[1], offset: data.End}, target)
 }
 
 func (c *engramCache) Restore(snapshot cache.Snapshot, target int) bool {
@@ -218,6 +245,19 @@ type engramState interface {
 }
 
 type engramBatch struct{ rows []*engramCache }
+
+// rowCaches exposes a batched view's per-request rows as cache.Cache for
+// packed forwards.
+func rowCaches[T cache.Cache](rows []T) []cache.Cache {
+	out := make([]cache.Cache, len(rows))
+	for i, row := range rows {
+		out[i] = row
+	}
+	return out
+}
+
+// RowCaches exposes the per-request engram caches for packed forwards.
+func (c *engramBatch) RowCaches() []cache.Cache { return rowCaches(c.rows) }
 
 func (c *engramCache) Batch(owners []cache.Cache) (cache.Layer, error) {
 	view := &engramBatch{rows: make([]*engramCache, len(owners))}

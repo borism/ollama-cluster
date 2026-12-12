@@ -1711,7 +1711,7 @@ func TestLlamaServerCompletionBOSOwnership(t *testing.T) {
 	}
 }
 
-func TestQwenVLServerArgs(t *testing.T) {
+func TestImageTokenServerArgs(t *testing.T) {
 	tests := []struct {
 		name string
 		arch string
@@ -1738,6 +1738,11 @@ func TestQwenVLServerArgs(t *testing.T) {
 			want: []string{"--image-min-tokens", "1024"},
 		},
 		{
+			name: "embeddinggemma-2",
+			arch: "gemma-embedding2",
+			want: []string{"--image-min-tokens", "280", "--image-max-tokens", "280"},
+		},
+		{
 			name: "other model",
 			arch: "llama",
 			want: nil,
@@ -1746,8 +1751,8 @@ func TestQwenVLServerArgs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := qwenVLServerArgs(tt.arch); !slices.Equal(got, tt.want) {
-				t.Fatalf("qwenVLServerArgs(%q) = %v, want %v", tt.arch, got, tt.want)
+			if got := imageTokenServerArgs(tt.arch); !slices.Equal(got, tt.want) {
+				t.Fatalf("imageTokenServerArgs(%q) = %v, want %v", tt.arch, got, tt.want)
 			}
 		})
 	}
