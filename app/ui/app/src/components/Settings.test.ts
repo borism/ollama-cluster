@@ -37,6 +37,7 @@ describe("Settings defaults", () => {
         share_devices: "",
         seeds: "",
         placement: "greedy",
+        relay: true,
         cache_gb: 64,
       },
     });
@@ -47,6 +48,7 @@ describe("Settings defaults", () => {
       share_devices: "",
       seeds: "",
       placement: "waterfill",
+      relay: false,
       cache_gb: null,
     });
   });

@@ -3572,3 +3572,29 @@ func TestClusterDeviceRows(t *testing.T) {
 		t.Errorf("row = %v", r)
 	}
 }
+
+// `ollama cluster set relay on|off` sends relay, and nothing else, to the server.
+func TestClusterSetRelay(t *testing.T) {
+	var got api.ClusterConfigRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = api.ClusterConfigRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(api.ClusterConfig{Relay: got.Relay != nil && *got.Relay})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(t.Context())
+	for value, want := range map[string]bool{"on": true, "off": false} {
+		if err := ClusterSetHandler(cmd, []string{"relay", value}); err != nil {
+			t.Fatalf("set relay %s: %v", value, err)
+		}
+		if got.Relay == nil || *got.Relay != want || got.Share != nil || got.Enabled != nil {
+			t.Errorf("set relay %s sent %+v, want only relay=%v", value, got, want)
+		}
+	}
+	if err := ClusterSetHandler(cmd, []string{"relay", "maybe"}); err == nil {
+		t.Error("set relay maybe: want an error")
+	}
+}

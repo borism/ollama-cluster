@@ -1115,6 +1115,10 @@ type ClusterConfig struct {
 	Seeds        string `json:"seeds"`
 	ShareDevices string `json:"share_devices"`
 	Placement    string `json:"placement"`
+	// Relay is whether this instance forwards other nodes' connections to
+	// peers it reaches over a fast link (OLLAMA_CLUSTER_RELAY). Off by
+	// default; servers without relay support omit it.
+	Relay bool `json:"relay"`
 	// CacheGB caps the tensor cache in GB; 0 turns it off, nil (JSON null)
 	// means no cap beyond keeping enough of the disk free.
 	CacheGB *uint `json:"cache_gb"`
@@ -1139,6 +1143,7 @@ type ClusterConfigRequest struct {
 	Seeds        *string `json:"seeds,omitempty"`
 	ShareDevices *string `json:"share_devices,omitempty"`
 	Placement    *string `json:"placement,omitempty"`
+	Relay        *bool   `json:"relay,omitempty"`
 	CacheGB      *uint   `json:"cache_gb,omitempty"`
 	// CacheAuto true removes the CacheGB cap; don't combine it with CacheGB.
 	CacheAuto *bool `json:"cache_auto,omitempty"`
@@ -1177,8 +1182,15 @@ type ClusterPeer struct {
 	// BandwidthMbps is our own last-measured one-way throughput to this
 	// peer, in megabits/sec -- a timed payload push, not a spec-sheet
 	// number (see cluster.Peer.BandwidthMbps). Zero until first measured.
-	BandwidthMbps float64   `json:"bandwidth_mbps,omitempty"`
-	LastSeen      time.Time `json:"last_seen"`
+	BandwidthMbps float64 `json:"bandwidth_mbps,omitempty"`
+	// Via is the ID of the peer whose relay this node reaches the peer
+	// through, and RelayAddr the "host:port" it uses there; both are empty
+	// for a direct route. While set, LatencyMs and BandwidthMbps are the
+	// figures for that route, not for Addr. Servers without relay support
+	// leave them out.
+	Via       string    `json:"via,omitempty"`
+	RelayAddr string    `json:"relay_addr,omitempty"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 // ClusterDevice is one GPU (or CPU) a [ClusterPeer] reports as available.

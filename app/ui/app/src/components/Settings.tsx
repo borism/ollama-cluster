@@ -103,6 +103,7 @@ export async function applySettingsDefaults({
       currentClusterSettings.share_devices !== "" ||
       currentClusterSettings.seeds !== "" ||
       currentClusterSettings.placement !== "waterfill" ||
+      currentClusterSettings.relay ||
       currentClusterSettings.cache_gb !== null);
   const rollbacks: Array<() => Promise<unknown>> = [];
 
@@ -119,6 +120,7 @@ export async function applySettingsDefaults({
         share_devices: "",
         seeds: "",
         placement: "waterfill",
+        relay: false,
         cache_gb: null, // OLLAMA_CLUSTER_CACHE_GB unset: no cap
       });
       rollbacks.push(() => updateCluster(currentClusterSettings));

@@ -10,6 +10,8 @@ package cluster
 
 import (
 	"fmt"
+	"net"
+	"strconv"
 	"time"
 
 	"github.com/borism/ollama-cluster/ml"
@@ -75,8 +77,48 @@ type Peer struct {
 	// to the path from *this* node.
 	BandwidthMbps float64
 
+	// Relays is what this peer offers to forward to: the other peers it
+	// reaches over a good link, each on an extra port of this peer. Empty
+	// unless it runs with OLLAMA_CLUSTER_RELAY=1 (see relay.go).
+	Relays []Relay
+
+	// Route is how we reach this peer when that is through another peer's
+	// relay instead of Addr. The zero value means directly.
+	Route Route
+
 	// LastSeen is when we last heard this peer's beacon.
 	LastSeen time.Time
+}
+
+// Relay is one forwarding port a peer advertises in its beacon: connections to
+// Port on the advertising peer are passed on to Peer's RPC port. Latency and
+// bandwidth are the advertiser's own measurements to Peer.
+type Relay struct {
+	Peer          string  `json:"peer"`
+	Port          int     `json:"port"`
+	LatencyMs     float64 `json:"latency_ms,omitempty"`
+	BandwidthMbps float64 `json:"bandwidth_mbps,omitempty"`
+}
+
+// Route is a chosen relay path to a peer, measured from this node: Via is the
+// relay peer's ID, Addr its "host:port" for the target, and Latency (an RPC
+// HELLO through the relay) and BandwidthMbps the figures it was chosen on.
+type Route struct {
+	Via           string
+	Addr          string
+	Latency       time.Duration
+	BandwidthMbps float64
+}
+
+// RPCAddr is how the peer's ggml-rpc-server appears in --rpc: through the
+// relay if a Route is set, else Addr and RPCPort. JoinHostPort brackets an
+// IPv6 host; usablePeer keeps a peer at an address --rpc can't take
+// (rpcHostProblem) from ever getting here.
+func (p Peer) RPCAddr() string {
+	if p.Route.Via != "" {
+		return p.Route.Addr
+	}
+	return net.JoinHostPort(p.Addr, strconv.Itoa(p.RPCPort))
 }
 
 // ProtoIncompatibility returns "" if this peer's RPC protocol can pair with
@@ -136,4 +178,9 @@ type Config struct {
 	// traffic). A seed that fails to resolve is logged and skipped, not
 	// fatal to Start.
 	Seeds []string
+
+	// Relay turns on forwarding for other nodes (OLLAMA_CLUSTER_RELAY, see
+	// relay.go): this node opens an extra port per peer it reaches over a good
+	// link and advertises it in the beacon.
+	Relay bool
 }

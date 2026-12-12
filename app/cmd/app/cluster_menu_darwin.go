@@ -19,14 +19,16 @@ import (
 // (it never waits on the server); returns false until it has given any.
 //
 //export ClusterMenuState
-func ClusterMenuState(enabled, share, greedy, enabledLocked, shareLocked, placementLocked *C.bool) C.bool {
+func ClusterMenuState(enabled, share, greedy, relay, enabledLocked, shareLocked, placementLocked, relayLocked *C.bool) C.bool {
 	cfg, ok := clusterMenuState()
 	*enabled = C.bool(cfg.Enabled)
 	*share = C.bool(cfg.Share)
 	*greedy = C.bool(cfg.Placement == "greedy")
+	*relay = C.bool(cfg.Relay)
 	*enabledLocked = C.bool(cfg.Sources["enabled"] == "env")
 	*shareLocked = C.bool(cfg.Sources["share"] == "env" || cfg.Sources["share_devices"] == "env")
 	*placementLocked = C.bool(cfg.Sources["placement"] == "env")
+	*relayLocked = C.bool(cfg.Sources["relay"] == "env")
 	return C.bool(ok)
 }
 
@@ -64,6 +66,12 @@ func SetClusterPlacementGreedy(greedy C.bool) {
 		p = "greedy"
 	}
 	updateClusterConfig(api.ClusterConfigRequest{Placement: &p}, func(c *api.ClusterConfig) { c.Placement = p })
+}
+
+//export SetClusterRelay
+func SetClusterRelay(on C.bool) {
+	b := bool(on)
+	updateClusterConfig(api.ClusterConfigRequest{Relay: &b}, func(c *api.ClusterConfig) { c.Relay = b })
 }
 
 // ClusterShareItems returns the share switches as lines of "name\ttitle\ton"

@@ -635,7 +635,7 @@ func (s *Scheduler) load(req *LlmRequest, systemInfo ml.SystemInfo, gpus []ml.De
 				// Peers left out here are still named on the placement log line.
 				skipped := table.Stale()
 				peers := slices.DeleteFunc(slices.Clone(table.Peers()), func(p cluster.Peer) bool {
-					failed := req.excludeRPC[fmt.Sprintf("%s:%d", p.Addr, p.RPCPort)]
+					failed := req.excludeRPC[p.RPCAddr()]
 					if failed {
 						skipped = append(skipped, cluster.Skipped{Peer: p, Reason: "failed during the previous load"})
 					}
