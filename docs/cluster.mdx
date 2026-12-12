@@ -64,6 +64,7 @@ ollama cluster set share off                # use peers' GPUs without sharing th
 ollama cluster set share-devices CUDA1      # share only this GPU ("" = all)
 ollama cluster set seeds 192.0.2.10:11435   # "" clears
 ollama cluster set placement greedy
+ollama cluster set relay on                  # see "Reaching a peer through another peer"
 ollama cluster set cache-gb 64               # "auto" removes the cap
 ```
 
@@ -416,9 +417,10 @@ over a slow link (Wi-Fi) stays slow even when another peer reaches that worker
 over a fast one (a Thunderbolt cable between two Macs). A relay lets that other
 peer pass the head's connection along.
 
-Turn it on, on the peer with the fast link, with `OLLAMA_CLUSTER_RELAY=1`
-before `ollama serve` starts (off by default; there is no `ollama cluster set`
-key for it). That peer then opens one extra TCP port for each peer it reaches
+Turn it on, on the peer with the fast link, with `ollama cluster set relay on`,
+the Relay switch in the app's cluster settings, or `OLLAMA_CLUSTER_RELAY=1`
+before `ollama serve` starts (off by default). Changing it restarts cluster
+mode on that machine for a moment, which opens or closes the relay ports. That peer then opens one extra TCP port for each peer it reaches
 at 1000 Mbps or more, and lists the ports in its discovery beacon. Nothing is
 needed on the head or the worker: a head that sees the relay times an RPC
 handshake through it, and uses it for that worker only when it is clearly
@@ -464,8 +466,7 @@ so RDMA and non-RDMA machines mix freely in one cluster. Set
 
 ## Environment variables
 
-Each of these (except `OLLAMA_CLUSTER_PORT`, `OLLAMA_CLUSTER_MIN_SPILL` and
-`OLLAMA_CLUSTER_RELAY`)
+Each of these (except `OLLAMA_CLUSTER_PORT` and `OLLAMA_CLUSTER_MIN_SPILL`)
 can also be set with `ollama cluster on/off/set`, which saves it in the
 server's `~/.ollama/server.json` under the key in parentheses. An environment
 variable that is set always wins over the saved value; `ollama cluster status`
@@ -480,7 +481,7 @@ shows which one applies.
 | `OLLAMA_CLUSTER_SEEDS` (`cluster_seeds`) | none | Comma-separated `host:port` list of peers to unicast directly to, for reaching machines outside this host's broadcast domain (a different subnet or VLAN — broadcast discovery doesn't cross those). Not needed on a flat LAN. |
 | `OLLAMA_CLUSTER_PLACEMENT` (`cluster_placement`) | `waterfill` | How candidate peers are chosen when more than one has spare capacity: `waterfill` weighs peers by measured load and latency and considers every usable one; `greedy` instead just ranks by free memory and adds peers until the shortfall's covered. With one local GPU, the model is then laid out local-first (see "Which peers get weights" below), so a candidate that isn't needed gets nothing and is dropped. |
 | `OLLAMA_CLUSTER_MIN_SPILL` | `0` (off) | Largest share of a model, from 0 to 1 (such as `0.05`), to leave on the CPU instead of spilling it onto peers; see "Leaving a small shortfall on the CPU" above. `0` always spills. Experimental: the right value isn't measured yet. |
-| `OLLAMA_CLUSTER_RELAY` | off | Forward other peers' connections to peers this machine reaches over a fast link; see "Reaching a peer through another peer (relay)". Environment only. |
+| `OLLAMA_CLUSTER_RELAY` (`cluster_relay`) | off | Forward other peers' connections to peers this machine reaches over a fast link; see "Reaching a peer through another peer (relay)". Also `ollama cluster set relay on` or `off`. |
 | `OLLAMA_CLUSTER_CACHE_GB` (`cluster_cache_gb`) | unset (no cap) | Cap on the tensor cache a sharing machine keeps in `~/.ollama/models/rpc/`: weights peers loaded onto it, so loading the same model again skips the network. Unset, the cache grows until the disk is down to its free-space floor, 5% of the volume, but never under 10 GiB or over 15 GiB; set, it is also held to that many GB. Either way the oldest files go first, checked every minute, and files that don't match their hash (a write cut short) are deleted. If the free space can't be read, an unset cap is treated as 32 GB for that check. A big download (`ollama pull`) that outruns the check can still use up the floor. `0` turns the cache off. |
 
 ## Per-request overrides

@@ -11,7 +11,7 @@ import (
 // server.json, which beats the default.
 func TestClusterSettingsPrecedence(t *testing.T) {
 	setTestHome(t, t.TempDir())
-	for _, k := range []string{"OLLAMA_CLUSTER", "OLLAMA_CLUSTER_SHARE", "OLLAMA_CLUSTER_SEEDS", "OLLAMA_CLUSTER_SHARE_DEVICES", "OLLAMA_CLUSTER_PLACEMENT", "OLLAMA_CLUSTER_CACHE_GB"} {
+	for _, k := range []string{"OLLAMA_CLUSTER", "OLLAMA_CLUSTER_SHARE", "OLLAMA_CLUSTER_SEEDS", "OLLAMA_CLUSTER_SHARE_DEVICES", "OLLAMA_CLUSTER_PLACEMENT", "OLLAMA_CLUSTER_CACHE_GB", "OLLAMA_CLUSTER_RELAY"} {
 		t.Setenv(k, "")
 	}
 
@@ -126,9 +126,23 @@ func TestClusterMinSpill(t *testing.T) {
 	}
 }
 
+// The relay switch follows the same order as the other cluster settings:
+// OLLAMA_CLUSTER_RELAY, then server.json's cluster_relay, then off.
 func TestClusterRelay(t *testing.T) {
-	if ClusterRelay() {
-		t.Error("relay is on by default")
+	setTestHome(t, t.TempDir())
+	t.Setenv("OLLAMA_CLUSTER_RELAY", "")
+	if ClusterRelay() || ClusterSources()["relay"] != "default" {
+		t.Errorf("default: relay=%v source=%q, want off, default", ClusterRelay(), ClusterSources()["relay"])
+	}
+	if err := UpdateServerConfig(map[string]any{"cluster_relay": true}); err != nil {
+		t.Fatal(err)
+	}
+	if !ClusterRelay() || ClusterSources()["relay"] != "config" {
+		t.Errorf("server.json on: relay=%v source=%q, want on, config", ClusterRelay(), ClusterSources()["relay"])
+	}
+	t.Setenv("OLLAMA_CLUSTER_RELAY", "0")
+	if ClusterRelay() || ClusterSources()["relay"] != "env" {
+		t.Errorf("env off over server.json on: relay=%v source=%q, want off, env", ClusterRelay(), ClusterSources()["relay"])
 	}
 	t.Setenv("OLLAMA_CLUSTER_RELAY", "1")
 	if !ClusterRelay() {

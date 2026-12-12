@@ -49,6 +49,7 @@ function settings(
     share_devices: "",
     seeds: "",
     placement: "waterfill",
+    relay: false,
     cache_gb: null,
     ...overrides,
   };
@@ -173,7 +174,13 @@ describe("ClusterSettings", () => {
 
     expect(html(renderer)).toContain("NVIDIA RTX A2000");
     const switches = renderer.root.findAllByType(Switch);
-    expect(switches.map((sw) => sw.props.checked)).toEqual([true, true, true]);
+    // cluster mode, one per GPU, then the relay (off by default)
+    expect(switches.map((sw) => sw.props.checked)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
     await act(async () => {
       switches[1].props.onChange(false);
       await Promise.resolve();
@@ -204,6 +211,77 @@ describe("ClusterSettings", () => {
     expect(shareSwitch.props.disabled).toBe(false);
     expect(html(renderer)).toContain("OLLAMA_CLUSTER");
     expect(html(renderer)).not.toContain("OLLAMA_CLUSTER_SHARE");
+    await act(async () => renderer.unmount());
+  });
+
+  it("keeps the relay switch off until cluster mode is on, then saves it", async () => {
+    mocks.updateClusterSettings.mockResolvedValue(
+      settings({ enabled: true, relay: true }),
+    );
+    let renderer = await renderCluster();
+    const relayOf = (r: ReactTestRenderer) => r.root.findAllByType(Switch)[2];
+    expect(relayOf(renderer).props.disabled).toBe(true);
+    expect(relayOf(renderer).props.checked).toBe(false);
+    await act(async () => renderer.unmount());
+
+    mocks.getClusterSettings.mockResolvedValue(settings({ enabled: true }));
+    renderer = await renderCluster();
+    expect(relayOf(renderer).props.disabled).toBe(false);
+    await act(async () => {
+      relayOf(renderer).props.onChange(true);
+      await Promise.resolve();
+    });
+    expect(mocks.updateClusterSettings).toHaveBeenCalledWith(
+      settings({ enabled: true, relay: true }),
+    );
+    await act(async () => renderer.unmount());
+  });
+
+  it("locks the relay switch when OLLAMA_CLUSTER_RELAY decides it", async () => {
+    mocks.getClusterSettings.mockResolvedValue(
+      settings({ enabled: true, relay: true, sources: { relay: "env" } }),
+    );
+    const renderer = await renderCluster();
+
+    const relaySwitch = renderer.root.findAllByType(Switch)[2];
+    expect(relaySwitch.props.disabled).toBe(true);
+    expect(relaySwitch.props.checked).toBe(true);
+    expect(html(renderer)).toContain("OLLAMA_CLUSTER_RELAY");
+    await act(async () => renderer.unmount());
+  });
+
+  it("shows which peer a relayed peer is reached through, with its route's figures", async () => {
+    mocks.getClusterSettings.mockResolvedValue(settings({ enabled: true }));
+    const peer = {
+      id: "9f3a1c7e2b804d61",
+      addr: "192.0.2.11",
+      sharing: true,
+      devices: [],
+      load: 0,
+      last_seen: new Date().toISOString(),
+    };
+    mocks.getClusterPeers.mockResolvedValue(
+      peersResponse({
+        peers: [
+          peer,
+          {
+            ...peer,
+            id: "0c88e4a1f5d23b90",
+            via: "5d1e77a0c3b24f88",
+            relay_addr: "192.0.2.12:40001",
+            latency_ms: 2,
+            bandwidth_mbps: 4000,
+          },
+        ],
+      }),
+    );
+    const renderer = await renderCluster();
+
+    expect(html(renderer)).toContain(
+      "Reached through 192.0.2.12:40001 (peer 5d1e77a0c3b24f88) · 4.0 Gbps",
+    );
+    expect(html(renderer)).toContain(" · 2 ms");
+    expect(html(renderer).match(/Reached through/g)).toHaveLength(1);
     await act(async () => renderer.unmount());
   });
 

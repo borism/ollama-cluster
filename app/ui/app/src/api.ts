@@ -631,6 +631,9 @@ export interface ClusterSettingsData {
   share_devices: string;
   seeds: string;
   placement: ClusterPlacement;
+  // Forward other computers' connections to peers this one reaches over a
+  // fast link (OLLAMA_CLUSTER_RELAY, cluster/relay.go). Off by default.
+  relay: boolean;
   // Cap in GB on the tensor cache a sharing computer keeps; 0 turns it off,
   // null means no cap: it grows until the disk's free-space floor stops it
   // (OLLAMA_CLUSTER_CACHE_GB, llm/rpc_cache.go).
@@ -665,6 +668,7 @@ export async function getClusterSettings(): Promise<ClusterSettingsData> {
       typeof data.share_devices === "string" ? data.share_devices : "",
     seeds: typeof data.seeds === "string" ? data.seeds : "",
     placement: data.placement === "greedy" ? "greedy" : "waterfill",
+    relay: Boolean(data.relay),
     cache_gb: typeof data.cache_gb === "number" ? data.cache_gb : null,
     cache_used_bytes:
       typeof data.cache_used_bytes === "number" ? data.cache_used_bytes : 0,
@@ -700,6 +704,7 @@ export async function updateClusterSettings(
       typeof data.share_devices === "string" ? data.share_devices : "",
     seeds: typeof data.seeds === "string" ? data.seeds : "",
     placement: data.placement === "greedy" ? "greedy" : "waterfill",
+    relay: Boolean(data.relay),
     cache_gb: typeof data.cache_gb === "number" ? data.cache_gb : null,
     cache_used_bytes:
       typeof data.cache_used_bytes === "number" ? data.cache_used_bytes : 0,
@@ -734,6 +739,12 @@ export interface ClusterPeer {
   proto_minor?: number;
   // The peer's build version; absent if its build doesn't report one.
   version?: string;
+  // ID of the peer whose relay this computer reaches the peer through, and
+  // the host:port used there; absent when reached directly. While set,
+  // latency_ms and bandwidth_mbps are for that route.
+  via?: string;
+  relay_addr?: string;
+  bandwidth_mbps?: number;
 }
 
 // Mirrors api.ClusterListResponse (api/types.go), from GET /api/cluster/peers.

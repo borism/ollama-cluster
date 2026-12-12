@@ -10,6 +10,7 @@ import {
   GlobeAltIcon,
   ExclamationTriangleIcon,
   ArrowsPointingOutIcon,
+  ArrowsRightLeftIcon,
   CircleStackIcon,
 } from "@heroicons/react/20/solid";
 import {
@@ -29,6 +30,7 @@ const clusterEnvVars = {
   share: "OLLAMA_CLUSTER_SHARE",
   share_devices: "OLLAMA_CLUSTER_SHARE_DEVICES",
   placement: "OLLAMA_CLUSTER_PLACEMENT",
+  relay: "OLLAMA_CLUSTER_RELAY",
   seeds: "OLLAMA_CLUSTER_SEEDS",
   cache_gb: "OLLAMA_CLUSTER_CACHE_GB",
 } as const;
@@ -54,6 +56,12 @@ function formatLastSeen(iso: string): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;
   return `${Math.floor(minutes / 60)}h ago`;
+}
+
+function formatBandwidth(mbps: number): string {
+  return mbps >= 1000
+    ? `${(mbps / 1000).toFixed(1)} Gbps`
+    : `${Math.round(mbps)} Mbps`;
 }
 
 function PeerRow({ peer }: { peer: ClusterPeer }) {
@@ -97,6 +105,16 @@ function PeerRow({ peer }: { peer: ClusterPeer }) {
         {peer.latency_ms ? ` · ${peer.latency_ms} ms` : ""} · last seen{" "}
         {formatLastSeen(peer.last_seen)}
       </div>
+      {peer.via && (
+        <div className="mt-1 text-neutral-500 dark:text-neutral-400">
+          {/* latency_ms above is for this route too */}
+          {`Reached through ${peer.relay_addr ?? "a relay"} (peer ${peer.via})${
+            peer.bandwidth_mbps
+              ? ` · ${formatBandwidth(peer.bandwidth_mbps)}`
+              : ""
+          }`}
+        </div>
+      )}
     </li>
   );
 }
@@ -167,7 +185,10 @@ export default function ClusterSettings() {
         }),
     });
 
-  const handleToggle = (field: "enabled" | "share", value: boolean) => {
+  const handleToggle = (
+    field: "enabled" | "share" | "relay",
+    value: boolean,
+  ) => {
     if (!settings) return;
     save(field, { ...settings, [field]: value });
   };
@@ -326,6 +347,35 @@ export default function ClusterSettings() {
       <Field>
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start space-x-3 flex-1">
+            <ArrowsRightLeftIcon className="mt-1 h-5 w-5 flex-shrink-0 text-black dark:text-neutral-100" />
+            <div>
+              <Label>Relay</Label>
+              <Description>
+                Let other computers reach a peer through this one when this one
+                has the faster link to it, such as a Thunderbolt cable. It is as
+                unauthenticated as the GPU sharing itself, so only turn it on on
+                a trusted network. It spends this computer's network bandwidth,
+                not its GPU.
+              </Description>
+            </div>
+          </div>
+          <div className="flex-shrink-0">
+            <Switch
+              checked={settings.relay}
+              disabled={!enabled || locked("relay")}
+              onChange={(checked) => handleToggle("relay", checked)}
+            />
+          </div>
+        </div>
+        <div className="ml-8">
+          {lockedNote("relay")}
+          {errorFor("relay")}
+        </div>
+      </Field>
+
+      <Field>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start space-x-3 flex-1">
             <ArrowsPointingOutIcon className="mt-1 h-5 w-5 flex-shrink-0 text-black dark:text-neutral-100" />
             <div>
               <Label>Placement</Label>
@@ -370,9 +420,10 @@ export default function ClusterSettings() {
               <Description>
                 Model weights this computer keeps from peers that used its GPU,
                 so loading the same model again skips the network. Blank (the
-                default) lets it use the disk down to a free-space floor of
-                10 to 15 GB (5% of the disk, within that range); a number caps it at that many
-                GB. The oldest files go first. 0 turns the cache off.
+                default) lets it use the disk down to a free-space floor of 10
+                to 15 GB (5% of the disk, within that range); a number caps it
+                at that many GB. The oldest files go first. 0 turns the cache
+                off.
               </Description>
             </div>
           </div>

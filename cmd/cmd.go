@@ -1450,6 +1450,7 @@ var clusterSettingKeys = []struct{ json, name, env string }{
 	{"seeds", "seeds", "OLLAMA_CLUSTER_SEEDS"},
 	{"share_devices", "share-devices", "OLLAMA_CLUSTER_SHARE_DEVICES"},
 	{"placement", "placement", "OLLAMA_CLUSTER_PLACEMENT"},
+	{"relay", "relay", "OLLAMA_CLUSTER_RELAY"},
 	{"cache_gb", "cache-gb", "OLLAMA_CLUSTER_CACHE_GB"},
 }
 
@@ -1471,6 +1472,7 @@ func printClusterConfig(cfg *api.ClusterConfig) {
 		"seeds":         cmp.Or(cfg.Seeds, "-"),
 		"share_devices": cmp.Or(cfg.ShareDevices, "all"),
 		"placement":     cfg.Placement,
+		"relay":         onOff(cfg.Relay),
 		"cache_gb":      fmt.Sprintf("%s (%s used)", cacheLimit, format.HumanBytes2(cfg.CacheUsedBytes)),
 	}
 	var data [][]string
@@ -1581,16 +1583,20 @@ func ClusterSetHandler(cmd *cobra.Command, args []string) error {
 	key, value := args[0], args[1]
 	var req api.ClusterConfigRequest
 	switch key {
-	case "share":
+	case "share", "relay":
 		var b bool
 		switch value {
 		case "on", "true", "1":
 			b = true
 		case "off", "false", "0":
 		default:
-			return fmt.Errorf("share takes on or off, not %q", value)
+			return fmt.Errorf("%s takes on or off, not %q", key, value)
 		}
-		req.Share = &b
+		if key == "share" {
+			req.Share = &b
+		} else {
+			req.Relay = &b
+		}
 	case "seeds":
 		req.Seeds = &value
 	case "share-devices":
@@ -1610,7 +1616,7 @@ func ClusterSetHandler(cmd *cobra.Command, args []string) error {
 		gb := uint(n)
 		req.CacheGB = &gb
 	default:
-		return fmt.Errorf("unknown cluster setting %q: expected share, share-devices, seeds, placement or cache-gb", key)
+		return fmt.Errorf("unknown cluster setting %q: expected share, share-devices, seeds, placement, relay or cache-gb", key)
 	}
 	for _, k := range clusterSettingKeys {
 		if k.name == key {
@@ -3134,6 +3140,7 @@ func NewCLI() *cobra.Command {
   seeds HOST:PORT,...    peers to reach directly on other subnets ("" clears)
   placement waterfill|greedy
                          how peers are picked when a model doesn't fit
+  relay on|off           let other peers reach a peer through this one (default off)
   cache-gb N             cap on the cache of weights peers loaded here (0 = off)
 
 Saved in the server's ~/.ollama/server.json. An OLLAMA_CLUSTER_* variable in

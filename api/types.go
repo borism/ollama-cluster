@@ -1115,6 +1115,10 @@ type ClusterConfig struct {
 	Seeds        string `json:"seeds"`
 	ShareDevices string `json:"share_devices"`
 	Placement    string `json:"placement"`
+	// Relay is whether this instance forwards other nodes' connections to
+	// peers it reaches over a fast link (OLLAMA_CLUSTER_RELAY). Off by
+	// default; servers without relay support omit it.
+	Relay bool `json:"relay"`
 	// CacheGB caps the tensor cache in GB; 0 turns it off, nil (JSON null)
 	// means no cap beyond keeping enough of the disk free.
 	CacheGB *uint `json:"cache_gb"`
@@ -1139,6 +1143,7 @@ type ClusterConfigRequest struct {
 	Seeds        *string `json:"seeds,omitempty"`
 	ShareDevices *string `json:"share_devices,omitempty"`
 	Placement    *string `json:"placement,omitempty"`
+	Relay        *bool   `json:"relay,omitempty"`
 	CacheGB      *uint   `json:"cache_gb,omitempty"`
 	// CacheAuto true removes the CacheGB cap; don't combine it with CacheGB.
 	CacheAuto *bool `json:"cache_auto,omitempty"`

@@ -24,7 +24,7 @@ func clusterTestHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	for _, k := range []string{"OLLAMA_CLUSTER", "OLLAMA_CLUSTER_SHARE", "OLLAMA_CLUSTER_SEEDS", "OLLAMA_CLUSTER_SHARE_DEVICES", "OLLAMA_CLUSTER_PLACEMENT", "OLLAMA_CLUSTER_CACHE_GB"} {
+	for _, k := range []string{"OLLAMA_CLUSTER", "OLLAMA_CLUSTER_SHARE", "OLLAMA_CLUSTER_SEEDS", "OLLAMA_CLUSTER_SHARE_DEVICES", "OLLAMA_CLUSTER_PLACEMENT", "OLLAMA_CLUSTER_CACHE_GB", "OLLAMA_CLUSTER_RELAY"} {
 		t.Setenv(k, "")
 	}
 	envconfig.ReloadServerConfig()
@@ -134,8 +134,12 @@ func TestClusterRunnerApply(t *testing.T) {
 	check("placement is read per load, no restart", 1, 0)
 	set(map[string]any{"cluster_share": false})
 	check("share changed, restarted", 2, 1)
+	set(map[string]any{"cluster_relay": true})
+	check("relay changed, restarted so its ports open", 3, 2)
+	set(map[string]any{"cluster_relay": false})
+	check("relay off, restarted so its ports close", 4, 3)
 	set(map[string]any{"cluster": false})
-	check("turned off", 2, 2)
+	check("turned off", 4, 4)
 }
 
 func clusterConfigRequest(t *testing.T, s *Server, remoteAddr string, body any) *httptest.ResponseRecorder {
@@ -188,6 +192,34 @@ func TestUpdateClusterConfigHandler(t *testing.T) {
 	}
 	if len(got.Devices) != 1 || got.Devices[0].Name != "CUDA0" || got.Devices[0].Description != "Test GPU" || got.Devices[0].TotalMemory != 8<<30 {
 		t.Errorf("devices = %+v, want the one local GPU", got.Devices)
+	}
+}
+
+// relay in the POST body is saved to server.json, reported back and, with an
+// environment variable set, reported as locked.
+func TestUpdateClusterConfigRelay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	clusterTestHome(t)
+	s := &Server{}
+	post := func(on bool) api.ClusterConfig {
+		t.Helper()
+		w := clusterConfigRequest(t, s, "127.0.0.1:40000", api.ClusterConfigRequest{Relay: &on})
+		var got api.ClusterConfig
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("status %d, body %s", w.Code, w.Body)
+		}
+		return got
+	}
+
+	if got := currentClusterConfig(context.Background()); got.Relay || got.Sources["relay"] != "default" {
+		t.Errorf("default: relay=%v source=%q, want off, default", got.Relay, got.Sources["relay"])
+	}
+	if got := post(true); !got.Relay || got.Sources["relay"] != "config" {
+		t.Errorf("after on: relay=%v source=%q, want on, config", got.Relay, got.Sources["relay"])
+	}
+	t.Setenv("OLLAMA_CLUSTER_RELAY", "0")
+	if got := post(true); got.Relay || got.Sources["relay"] != "env" {
+		t.Errorf("env set: relay=%v source=%q, want off, env", got.Relay, got.Sources["relay"])
 	}
 }
 
