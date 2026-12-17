@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/borism/ollama-cluster/api"
+	"github.com/borism/ollama-cluster/internal/toolargs"
 	"github.com/borism/ollama-cluster/types/model"
 )
 
@@ -321,7 +322,7 @@ func (r *Qwen35Renderer) Render(messages []api.Message, tools []api.Tool, think 
 					}
 
 					sb.WriteString("<tool_call>\n<function=" + toolCall.Function.Name + ">\n")
-					for name, value := range toolCall.Function.Arguments.All() {
+					for name, value := range toolargs.RenderValues(&toolCall.Function.Arguments) {
 						sb.WriteString("<parameter=" + name + ">\n")
 						sb.WriteString(formatToolCallArgument(value))
 						sb.WriteString("\n</parameter>\n")

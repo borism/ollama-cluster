@@ -1037,7 +1037,7 @@ func (s *Server) SystemOneHandler(c *gin.Context) {
 	}
 	var encoding string
 	switch m.Config.Renderer {
-	case "tev1", "clef", "strands", "kev", "pplx", "d3", "autotrust-decision", "d1":
+	case "tev1", "clef", "strands", "kev", "pplx", "d3", "autotrust-decision", "d1", "nemotron-decision":
 		encoding = m.Config.Renderer
 	}
 	compiled, err := decision.Compile(req, encoding)
@@ -3564,14 +3564,12 @@ func (s *Server) ChatHandler(c *gin.Context) {
 
 			if len(req.Tools) > 0 {
 				toolCalls, content := toolParser.Add(res.Message.Content)
-				if len(content) > 0 {
+				if len(content) > 0 || len(toolCalls) > 0 {
 					res.Message.Content = content
-				} else if len(toolCalls) > 0 {
 					for i := range toolCalls {
 						toolCalls[i].ID = toolCallId()
 					}
 					res.Message.ToolCalls = toolCalls
-					res.Message.Content = ""
 				} else if res.Message.Thinking != "" {
 					// don't return, fall through to send
 				} else {

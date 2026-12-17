@@ -11,13 +11,12 @@ import (
 	"github.com/borism/ollama-cluster/mlx/mlxtest"
 	"github.com/borism/ollama-cluster/mlxrunner/batch"
 	"github.com/borism/ollama-cluster/mlxrunner/model"
-	"github.com/borism/ollama-cluster/mlxrunner/model/clef"
 	"github.com/borism/ollama-cluster/mlxrunner/model/qwen3_5"
 	"github.com/borism/ollama-cluster/mlxrunner/nn"
 )
 
 // A small real backbone exercises both recurrent state and attention history.
-func prefillTestModel() *clef.Model {
+func prefillTestModel() *qwen3_5.Model {
 	seed := 0
 	weight := func(shape ...int) *mlx.Array {
 		n := 1
@@ -59,7 +58,7 @@ func prefillTestModel() *clef.Model {
 		}
 		m.Layers = append(m.Layers, layer)
 	}
-	return &clef.Model{Model: m}
+	return m
 }
 
 func TestPrefillPreservesHiddenStates(t *testing.T) {
@@ -74,7 +73,7 @@ func TestPrefillPreservesHiddenStates(t *testing.T) {
 					}
 					ids := mlx.FromValues(tokens, 1, n)
 					want := mlx.ScopedEval(func() []*mlx.Array {
-						h, _ := m.Model.Forward(&batch.Batch{InputIDs: ids, SeqOffsets: []int32{0}, SeqQueryLens: []int32{int32(n)}}, nil)
+						h, _ := m.Forward(&batch.Batch{InputIDs: ids, SeqOffsets: []int32{0}, SeqQueryLens: []int32{int32(n)}}, nil)
 						return []*mlx.Array{h}
 					})[0]
 					r := newScoreTestRunner(m)
