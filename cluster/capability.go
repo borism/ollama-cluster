@@ -12,7 +12,7 @@ import (
 // weightsTableTag is the llama.cpp tag unsupportedWeights was read from.
 // TestUnsupportedWeightsMatchesPin fails when LLAMA_CPP_VERSION moves, so a
 // sync re-reads the functions each entry names and updates the table.
-const weightsTableTag = "b13085"
+const weightsTableTag = "b13269"
 
 // unsupportedWeight is one ggml tensor type a peer's backend refuses to
 // compute. Before RPC protocol 11.0 the head never found out:
@@ -38,9 +38,9 @@ type unsupportedWeight struct {
 // backends") says which entries were seen failing on real hardware.
 var unsupportedWeights = []unsupportedWeight{
 	// b12973's ggml_metal_supports_mul_mat_op no longer refuses NVFP4 (b12257 did),
-	// and b13085's no longer refuses F8_E4M3 for MUL_MAT (MUL_MAT_ID still does when
-	// ne[0] is not a multiple of 32). Both are kept until a split with a Metal peer is
-	// run on hardware; see docs/cluster.mdx.
+	// and b13085's (unchanged at b13269) no longer refuses F8_E4M3 for MUL_MAT
+	// (MUL_MAT_ID still does when ne[0] is not a multiple of 32). Both are kept
+	// until a split with a Metal peer is run on hardware; see docs/cluster.mdx.
 	{"Metal", "NVFP4", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed; kept until checked on hardware"},
 	{"Metal", "TQ1_0", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m"},
 	{"Metal", "F8_E4M3", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed for MUL_MAT; kept until checked on hardware"},
