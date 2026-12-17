@@ -1,0 +1,120 @@
+# Weekly: merge the newest upstream Ollama tag (rc tags included) that is not
+# yet in main or a sync branch, with scripts/sync-upstream.sh, and open a DRAFT
+# PR. On a conflict the script has no rule for, open an issue listing the files
+# instead. Never merges, tags or releases, and never writes to upstream (the
+# upstream repository is only fetched, read-only, by URL). Details and what stays
+# manual: docs/upstream-sync.md.
+#
+# CI on the PR. A branch pushed, or a PR opened, with the default GITHUB_TOKEN
+# does not start other workflows, so test.yaml will not run on it. Simplest
+# fix: add a repository secret SYNC_TOKEN (a fine-grained personal access token
+# for this repository with Contents, Pull requests, Issues and Workflows
+# read/write). This workflow uses it when present. Without it the workflow
+# falls back to GITHUB_TOKEN and says so in the PR body: push any commit to the
+# branch (or close and reopen the PR) to start CI. The fallback has two more
+# limits: the repository setting "Allow GitHub Actions to create and approve
+# pull requests" (Settings, Actions, General) must be on, and GITHUB_TOKEN
+# cannot push a branch that changes files under .github/workflows/, which
+# upstream syncs often do, so expect the push to be refused until SYNC_TOKEN
+# exists.
+name: sync-upstream
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to sync (default: the newest one not yet merged)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'borism/ollama-cluster'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      HAVE_SYNC_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+      INPUT_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Pick the tag
+        id: pick
+        run: |
+          tag=${INPUT_TAG:-$(scripts/sync-upstream.sh --next-tag)}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag to sync: ${tag:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Merge, check, push
+        id: sync
+        if: steps.pick.outputs.tag != ''
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ "$HAVE_SYNC_TOKEN" != true ]; then
+            export SYNC_CI_NOTE='This PR was opened with the default `GITHUB_TOKEN`, which does not start other workflows, so CI has not run. Push any commit to this branch (or close and reopen the PR) to start it. A repository secret `SYNC_TOKEN` avoids this.'
+          fi
+          out="$RUNNER_TEMP/sync-out"
+          code=0
+          scripts/sync-upstream.sh "$TAG" --out "$out" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+          # 0 merged and checked, 4 merged but a check failed (both open a PR),
+          # 3 conflict (issue), 5 already merged (nothing to do).
+          case $code in 0|3|4|5) ;; *) exit "$code" ;; esac
+      - name: Open the draft PR
+        if: steps.sync.outputs.code == '0' || steps.sync.outputs.code == '4'
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          OUT: ${{ steps.sync.outputs.out }}
+        run: |
+          branch=$(cat "$OUT/branch")
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            # An rc branch whose PR is open: the new tag was merged into it; add the new report.
+            gh pr comment "$existing" --body-file "$OUT/pr-body.md"
+          else
+            gh pr create --draft --base main --head "$branch" \
+              --title "Sync upstream Ollama $TAG" --body-file "$OUT/pr-body.md"
+          fi
+      - name: Open an issue for the conflicts
+        if: steps.sync.outputs.code == '3'
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          OUT: ${{ steps.sync.outputs.out }}
+        run: |
+          title="Upstream sync $TAG: merge conflicts"
+          if gh issue list --state open --search "\"$title\" in:title" --json title --jq '.[].title' | grep -Fxq "$title"; then
+            echo "an open issue for $TAG already exists"
+            exit 0
+          fi
+          {
+            echo "Merging upstream \`$TAG\` stops on these files, which have no conflict rule in \`scripts/sync-upstream.sh\`:"
+            echo
+            echo '```'
+            cat "$OUT/conflicts.txt"
+            echo '```'
+            echo
+            echo "Run \`scripts/sync-upstream.sh $TAG --dry-run\` in a throwaway worktree, resolve these by hand, and consider adding a rule if the conflict will recur (docs/upstream-sync.md)."
+            echo
+            echo "Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md"
