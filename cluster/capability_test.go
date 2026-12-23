@@ -23,7 +23,16 @@ var (
 	q4kModel   = ModelFormat{Name: "Q4_K_M", TensorTypes: []string{"F32", "Q4_K", "Q6_K"}}
 )
 
+// refuseNVFP4 puts the entry Metal had before b13494 back, as a fixture.
+func refuseNVFP4(t *testing.T) {
+	t.Cleanup(RefuseForTest("Metal", "NVFP4", "ggml_metal_supports_mul_mat_op"))
+}
+
 func TestFormatIncompatibility(t *testing.T) {
+	if reason := peerWithBackend("10.0.0.2", "Metal").FormatIncompatibility(nvfp4Model); reason != "" {
+		t.Errorf("Metal refuses NVFP4: %q", reason)
+	}
+	refuseNVFP4(t)
 	cases := []struct {
 		backend string
 		model   ModelFormat
@@ -34,7 +43,7 @@ func TestFormatIncompatibility(t *testing.T) {
 		{"Metal", ModelFormat{Name: "TQ1_0", TensorTypes: []string{"tq1_0"}}, true},
 		{"Metal", ModelFormat{Name: "MXFP4_MOE", TensorTypes: []string{"MXFP4", "IQ4_NL"}}, false},
 		{"CUDA", nvfp4Model, false},
-		{"CUDA", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, true},
+		{"CUDA", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, false},
 		{"ROCm", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, true},
 		{"Vulkan", nvfp4Model, false},
 		{"Vulkan", ModelFormat{Name: "TQ1_0", TensorTypes: []string{"TQ1_0"}}, false},
@@ -65,6 +74,7 @@ func TestFormatIncompatibility(t *testing.T) {
 }
 
 func TestExcludeIncompatiblePeers(t *testing.T) {
+	refuseNVFP4(t)
 	var buf bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
@@ -144,7 +154,7 @@ func TestAnnouncementCarriesBackend(t *testing.T) {
 
 // A sync PR that bumps LLAMA_CPP_VERSION must re-read the functions named in
 // unsupportedWeights at the new tag (and the Vulkan supports_op, which
-// refuses no weight type at b13085), update the table and docs/cluster.mdx
+// refuses no weight type at b13494), update the table and docs/cluster.mdx
 // ("Model formats and backends"), then weightsTableTag.
 func TestUnsupportedWeightsMatchesPin(t *testing.T) {
 	b, err := os.ReadFile("../LLAMA_CPP_VERSION")
