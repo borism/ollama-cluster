@@ -23,7 +23,16 @@ var (
 	q4kModel   = ModelFormat{Name: "Q4_K_M", TensorTypes: []string{"F32", "Q4_K", "Q6_K"}}
 )
 
+// refuseNVFP4 puts the entry Metal had before b13494 back, as a fixture.
+func refuseNVFP4(t *testing.T) {
+	t.Cleanup(RefuseForTest("Metal", "NVFP4", "ggml_metal_supports_mul_mat_op"))
+}
+
 func TestFormatIncompatibility(t *testing.T) {
+	if reason := peerWithBackend("10.0.0.2", "Metal").FormatIncompatibility(nvfp4Model); reason != "" {
+		t.Errorf("Metal refuses NVFP4: %q", reason)
+	}
+	refuseNVFP4(t)
 	cases := []struct {
 		backend string
 		model   ModelFormat
@@ -65,6 +74,7 @@ func TestFormatIncompatibility(t *testing.T) {
 }
 
 func TestExcludeIncompatiblePeers(t *testing.T) {
+	refuseNVFP4(t)
 	var buf bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))

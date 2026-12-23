@@ -32,20 +32,27 @@ type unsupportedWeight struct {
 // unsupportedWeights only lists types refused for MUL_MAT/MUL_MAT_ID, the ops
 // a layer's weights go through on the device holding them. Refusals that
 // depend on the device (BF16 on a Metal GPU without bfloat, Vulkan shared
-// memory limits), on the tensor shape (F8_E4M3 on Metal
-// needs a row length that is a multiple of 32) or only affect GET_ROWS on the token embedding, which
-// llama.cpp keeps on the head's CPU, are left out. So are types fs/gguf cannot
-// read (PTQ1_0). docs/cluster.mdx ("Model formats and
-// backends") says which entries were seen failing on real hardware.
+// memory limits), on the tensor shape (F8_E4M3 on Metal needs a row length
+// that is a multiple of 32) or only affect GET_ROWS on the token embedding,
+// which llama.cpp keeps on the head's CPU, are left out. So is PTQ1_0, which
+// fs/gguf cannot read; it rejects TQ1_0 and TQ2_0 too, so no entry below can
+// match a model today. docs/cluster.mdx ("Model formats and backends") says
+// which entries were seen failing on real hardware.
 var unsupportedWeights = []unsupportedWeight{
-	// b12973's ggml_metal_supports_mul_mat_op no longer refuses NVFP4 (b12257
-	// did). Kept until a split with a Metal peer is run on hardware.
-	{"Metal", "NVFP4", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed; kept until a split is run on hardware"},
 	{"Metal", "TQ1_0", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m"},
 	// ggml-hip compiles ggml-cuda.cu. TQ1_0/TQ2_0 pass on CUDA at b13494, but
 	// nothing has run on AMD yet.
 	{"ROCm", "TQ1_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
 	{"ROCm", "TQ2_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
+}
+
+// RefuseForTest adds a table entry until the returned func is called. No real
+// entry is for a type fs/gguf can read, so tests of what happens on a refusal
+// need one of their own.
+func RefuseForTest(backend, ggmlType, source string) (restore func()) {
+	old := unsupportedWeights
+	unsupportedWeights = append(old[:len(old):len(old)], unsupportedWeight{backend, ggmlType, source})
+	return func() { unsupportedWeights = old }
 }
 
 // ModelFormat is what placement checks against each peer's backend.

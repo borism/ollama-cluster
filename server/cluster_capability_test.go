@@ -45,6 +45,7 @@ func TestCrashedRPCPeers(t *testing.T) {
 }
 
 func TestExplainRPCCrash(t *testing.T) {
+	refuseNVFP4(t)
 	nvfp4 := cluster.ModelFormat{Name: "NVFP4", TensorTypes: []string{"F32", "NVFP4"}}
 	peers := []cluster.Peer{
 		{Addr: "10.0.0.2", RPCPort: 50052, Devices: []ml.DeviceInfo{{DeviceID: ml.DeviceID{Library: "Metal"}}}},
@@ -99,6 +100,11 @@ func helloRPCWorker(t *testing.T) (addr string, port int) {
 	return fmt.Sprintf("127.0.0.1:%d", port), port
 }
 
+// refuseNVFP4 puts the entry Metal had before b13494 back, as a fixture.
+func refuseNVFP4(t *testing.T) {
+	t.Cleanup(cluster.RefuseForTest("Metal", "NVFP4", "ggml_metal_supports_mul_mat_op"))
+}
+
 // nvfp4ScenarioRequest is newScenarioRequest with a model whose layer weights
 // are NVFP4, like flint:40b (#54).
 func nvfp4ScenarioRequest(t *testing.T, ctx context.Context) *reqBundle {
@@ -146,6 +152,7 @@ func TestClusterModelFormat(t *testing.T) {
 // A Metal peer is never handed an NVFP4 model's layers; a peer whose backend
 // is unknown still is.
 func TestSchedLoadSkipsPeerThatCannotRunFormat(t *testing.T) {
+	refuseNVFP4(t)
 	for _, tc := range []struct {
 		library string
 		used    bool

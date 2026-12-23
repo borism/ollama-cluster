@@ -367,7 +367,7 @@ Peers set by hand with `rpc_servers` aren't checked.
 
 | Format | Backend | Status |
 | --- | --- | --- |
-| NVFP4 | Metal | Peer left out. **Verified**: crashed a split at warm-up on llama.cpp b11845 ([#54](https://github.com/borism/ollama-cluster/issues/54)). b12257 still refused it; b12973's source no longer does, so the entry is kept until a split with a Mac peer is run on hardware |
+| NVFP4 | Metal | Runs. **Verified** on llama.cpp b13494: `nemotron-3.5-decision:8b-gguf-nvfp4` split between an NVIDIA head and an M2 Max peer with plain llama.cpp. Older builds crashed at warm-up ([#54](https://github.com/borism/ollama-cluster/issues/54)) |
 | NVFP4 | CUDA | Runs. **Verified** on the head's own GPU, not yet on a CUDA peer |
 | NVFP4 | ROCm, Vulkan | Runs (source only) |
 | TQ1_0 | Metal | Peer left out (source only) |
@@ -388,7 +388,7 @@ b13494 (`ggml-metal-device.m`, `ggml-cuda.cu`, which ROCm builds too, and
 `ggml-vulkan.cpp`), not run on that hardware. Formats not listed, such as
 Q4_0, Q8_0, F16 and the other K-quants, run on all four. PTQ1_0 is refused by
 Metal, CUDA, ROCm and Vulkan; Ollama cannot read such a GGUF, so the table has
-no entry for it. The table lives in
+no entry for it. It cannot read TQ1_0 or TQ2_0 either. The table lives in
 `cluster/capability.go`; a test fails when the bundled llama.cpp changes so it
 gets checked again.
 
@@ -402,20 +402,6 @@ itself (`unsupported op ...`) is only in the peer's own server log. When there
 is no retry (the request set `rpc_servers`, or the one retry was used), the
 error names the model's format, the peer, its backend and, where the table
 knows it, the reason.
-
-### NVFP4 models with a Mac in the cluster
-
-`flint:40b` (also tagged `latest`, `40b-a2b` and `40b-a2b-gguf-nvfp4`) is
-NVFP4, which Apple GPUs can't run. With a Mac as the only peer, its layers
-stay on the head's GPU and CPU. To use the Mac's GPU as well, pull the Q4_1
-build instead:
-
-```shell
-ollama pull flint:40b-a2b-q4_1
-```
-
-On an NVIDIA head with an M2 Max peer it loaded 41% on the head GPU, 59% on
-the Mac and 0% on CPU, and generated 51.7 tok/s.
 
 ## Reaching a peer through another peer (relay)
 
@@ -559,8 +545,8 @@ per-model breakdown and caveats.
 - Placement doesn't ask a peer which model formats it can run (llama.cpp
   can, but only once `llama-server` has started), so it uses a fixed table
   to choose peers (see [Model formats and
-  backends](#model-formats-and-backends)). NVFP4 models don't use Mac
-  peers.
+  backends](#model-formats-and-backends)). The only types it still lists, TQ1_0 and
+  TQ2_0, are ones Ollama cannot read from a GGUF.
 - Placement weighs each peer's self-reported load and a measured
   round-trip latency, not a real measured tokens/sec benchmark per device
   yet.
