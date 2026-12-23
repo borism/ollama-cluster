@@ -34,7 +34,7 @@ func TestFormatIncompatibility(t *testing.T) {
 		{"Metal", ModelFormat{Name: "TQ1_0", TensorTypes: []string{"tq1_0"}}, true},
 		{"Metal", ModelFormat{Name: "MXFP4_MOE", TensorTypes: []string{"MXFP4", "IQ4_NL"}}, false},
 		{"CUDA", nvfp4Model, false},
-		{"CUDA", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, true},
+		{"CUDA", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, false},
 		{"ROCm", ModelFormat{Name: "TQ2_0", TensorTypes: []string{"TQ2_0"}}, true},
 		{"Vulkan", nvfp4Model, false},
 		{"Vulkan", ModelFormat{Name: "TQ1_0", TensorTypes: []string{"TQ1_0"}}, false},

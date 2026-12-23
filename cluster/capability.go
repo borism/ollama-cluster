@@ -32,22 +32,18 @@ type unsupportedWeight struct {
 // unsupportedWeights only lists types refused for MUL_MAT/MUL_MAT_ID, the ops
 // a layer's weights go through on the device holding them. Refusals that
 // depend on the device (BF16 on a Metal GPU without bfloat, Vulkan shared
-// memory limits) or only affect GET_ROWS on the token embedding, which
-// llama.cpp keeps on the head's CPU, are left out. Vulkan refuses no weight
-// type for these ops at weightsTableTag. docs/cluster.mdx ("Model formats and
+// memory limits), on the tensor shape (F8_E4M3 on Metal
+// needs a row length that is a multiple of 32) or only affect GET_ROWS on the token embedding, which
+// llama.cpp keeps on the head's CPU, are left out. So are types fs/gguf cannot
+// read (PTQ1_0). docs/cluster.mdx ("Model formats and
 // backends") says which entries were seen failing on real hardware.
 var unsupportedWeights = []unsupportedWeight{
-	// b12973's ggml_metal_supports_mul_mat_op no longer refuses NVFP4 (b12257 did),
-	// and b13085's (unchanged at b13494) no longer refuses F8_E4M3 for MUL_MAT
-	// (MUL_MAT_ID still does when ne[0] is not a multiple of 32). Both are kept
-	// until a split with a Metal peer is run on hardware; see docs/cluster.mdx.
-	// Likewise CUDA and ROCm accept TQ1_0/TQ2_0 since b13494.
-	{"Metal", "NVFP4", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed; kept until checked on hardware"},
+	// b12973's ggml_metal_supports_mul_mat_op no longer refuses NVFP4 (b12257
+	// did). Kept until a split with a Metal peer is run on hardware.
+	{"Metal", "NVFP4", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed; kept until a split is run on hardware"},
 	{"Metal", "TQ1_0", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m"},
-	{"Metal", "F8_E4M3", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed for MUL_MAT; kept until checked on hardware"},
-	{"CUDA", "TQ1_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
-	{"CUDA", "TQ2_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
-	// ggml-hip compiles ggml-cuda.cu, so ROCm shares CUDA's supports_op.
+	// ggml-hip compiles ggml-cuda.cu. TQ1_0/TQ2_0 pass on CUDA at b13494, but
+	// nothing has run on AMD yet.
 	{"ROCm", "TQ1_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
 	{"ROCm", "TQ2_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
 }

@@ -371,12 +371,14 @@ Peers set by hand with `rpc_servers` aren't checked.
 | NVFP4 | CUDA | Runs. **Verified** on the head's own GPU, not yet on a CUDA peer |
 | NVFP4 | ROCm, Vulkan | Runs (source only) |
 | TQ1_0 | Metal | Peer left out (source only) |
-| TQ1_0 | CUDA, ROCm | Peer left out. The source accepts it since b13494, so the entry is kept until a split with such a peer is run on hardware |
-| F8_E4M3 | Metal | Peer left out. The source since b13085 (unchanged at b13494) no longer refuses it for `MUL_MAT` (only for `MUL_MAT_ID` when the row length is not a multiple of 32), so the entry is kept until a split with a Mac peer is run on hardware |
-| TQ2_0 | CUDA, ROCm | Peer left out. The source accepts it since b13494; kept for the same reason |
+| TQ1_0, TQ2_0 | CUDA | Runs. **Verified** with llama.cpp's `test-backend-ops` on an A4500, not yet in a split |
+| TQ1_0, TQ2_0 | ROCm | Peer left out. The source accepts them since b13494, so the entries are kept until run on AMD hardware |
+| F8_E4M3 | Metal | Runs where the row length is a multiple of 32, otherwise the backend refuses it (`MUL_MAT` and `MUL_MAT_ID`). **Verified** with `test-backend-ops` on an M2 Max, not yet in a split |
+| F8_E4M3 | CUDA | Runs. **Verified** with `test-backend-ops` on an A4500, not yet in a split |
 | TQ1_0, TQ2_0 | Vulkan | Runs (source only) |
-| TQ2_0 | Metal | Runs (source only) |
-| MXFP4, IQ1_S to IQ4_XS | Metal, CUDA, ROCm, Vulkan | Runs (source only) |
+| TQ2_0 | Metal | Runs. **Verified** with `test-backend-ops` on an M2 Max, not yet in a split |
+| MXFP4, IQ1_S to IQ4_XS | Metal, CUDA | Runs. **Verified** with `test-backend-ops` on an M2 Max and an A4500 |
+| MXFP4, IQ1_S to IQ4_XS | ROCm, Vulkan | Runs (source only) |
 | Q4_1 | Metal | Runs. **Verified**: `flint:40b-a2b-q4_1` split between an NVIDIA head and an M2 Max peer |
 | K-quants (Q4_K) | Metal | Runs. **Verified**: `unsloth/flint-GGUF` `UD-Q4_K_XL` split between an NVIDIA head and an M2 Max peer |
 | BF16 | Metal | Depends on the GPU: refused where Metal has no bfloat support. Not checked before placing (source only) |
@@ -384,7 +386,9 @@ Peers set by hand with `rpc_servers` aren't checked.
 "Source only" means read from the backend's `supports_op` at llama.cpp
 b13494 (`ggml-metal-device.m`, `ggml-cuda.cu`, which ROCm builds too, and
 `ggml-vulkan.cpp`), not run on that hardware. Formats not listed, such as
-Q4_0, Q8_0, F16 and the other K-quants, run on all four. The table lives in
+Q4_0, Q8_0, F16 and the other K-quants, run on all four. PTQ1_0 is refused by
+Metal, CUDA, ROCm and Vulkan; Ollama cannot read such a GGUF, so the table has
+no entry for it. The table lives in
 `cluster/capability.go`; a test fails when the bundled llama.cpp changes so it
 gets checked again.
 
