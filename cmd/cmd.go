@@ -1077,7 +1077,9 @@ func SigninHandler(cmd *cobra.Command, args []string) error {
 			fmt.Println()
 
 			if aErr.SigninURL != "" {
-				_ = browser.OpenURL(aErr.SigninURL)
+				if launch.ShouldOpenBrowser() {
+					_ = browser.OpenURL(aErr.SigninURL)
+				}
 				fmt.Printf(ConnectInstructions, aErr.SigninURL)
 			}
 			return nil

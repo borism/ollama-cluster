@@ -21,6 +21,7 @@ import (
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/lfm3"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/llama"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/molmo3"
+	_ "github.com/borism/ollama-cluster/mlxrunner/model/nemochonk"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/nemotron_h"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/nemotrondecision"
 	_ "github.com/borism/ollama-cluster/mlxrunner/model/phonon"
