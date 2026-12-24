@@ -1,8 +1,9 @@
 name: release
 
-# ponytail: Linux/macOS only, macOS unsigned (ad hoc) -- see docs/releasing.md for
-# the full scope and upgrade paths. Trimmed down from upstream's matrix:
-# no Windows (needs an Authenticode cert), no Docker image publish (needs
+# ponytail: Linux/macOS plus an unsigned Windows amd64 zip (CPU + CUDA 13) --
+# see docs/releasing.md for the full scope and upgrade paths. Trimmed down
+# from upstream's matrix: no Windows installer/app (needs an Authenticode
+# cert), no Docker image publish (needs
 # a Docker Hub account), no Linux MLX (needs a 200 GB swap build host),
 # and Linux builds run on GitHub-hosted runners without upstream's
 # registry layer cache.
@@ -287,6 +288,172 @@ jobs:
           path: dist/*.tar.zst
           compression-level: 0
 
+  # Windows amd64 zip: CPU + CUDA 13, unsigned, no installer or app.
+  # ponytail: GitHub-hosted windows-2022 (4 vCPU), so CUDA 13 compiles for
+  # 7 GPU architectures with no compiler cache; an 8-vCPU VM took 1h50m, so
+  # expect roughly 3-4h of the 6h job limit. Upgrade path: a ccache for nvcc,
+  # or a self-hosted runner (never label it on PR-triggered jobs).
+  # Not built: CUDA 12, ROCm, Vulkan, ARM64, MLX, the desktop app, the
+  # installer (all need more toolchains or the Authenticode cert).
+  windows-cpu:
+    runs-on: windows-2022
+    environment: release
+    needs: setup-environment
+    timeout-minutes: 120
+    env:
+      GOFLAGS: ${{ needs.setup-environment.outputs.GOFLAGS }}
+      VERSION: ${{ needs.setup-environment.outputs.VERSION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            LLAMA_CPP_VERSION
+      - name: Install Ninja and llvm-mingw
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = 'SilentlyContinue'
+          choco install -y --no-progress ninja
+          $zip = Join-Path $env:RUNNER_TEMP "llvm-mingw.zip"
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 2
+          $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797") { throw "llvm-mingw checksum mismatch: $got" }
+          Expand-Archive -Path $zip -DestinationPath "C:\Program Files\"
+          $installPath = (Resolve-Path "C:\Program Files\llvm-mingw-*-ucrt-x86_64").Path
+          echo "$installPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Verify gcc is actually clang
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $version = (& gcc -v 2>&1) -join "`n"
+          echo "gcc is $version"
+          if ($version -notmatch 'clang') {
+            echo "ERROR: gcc must be clang for proper utf16 handling"
+            exit 1
+          }
+      - name: Build CPU backends and ollama.exe
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -no_logo'
+          ./scripts/build_windows.ps1 cpu ollama
+        env:
+          CMAKE_GENERATOR: Ninja
+      - name: Verify payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          for payload in \
+            dist/windows-amd64/ollama.exe \
+            dist/windows-amd64/lib/ollama/llama-server.exe \
+            dist/windows-amd64/lib/ollama/ggml-rpc-server.exe
+          do
+            [ -f "$payload" ] || { echo "missing $payload"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64-cpu
+          path: dist\*
+
+  windows-cuda13:
+    runs-on: windows-2022
+    environment: release
+    needs: setup-environment
+    timeout-minutes: 350
+    env:
+      GOFLAGS: ${{ needs.setup-environment.outputs.GOFLAGS }}
+      VERSION: ${{ needs.setup-environment.outputs.VERSION }}
+      # NVIDIA's redistributable zips (no installer, nothing machine-wide).
+      # The manifest lists each package's sha256; the build script reads the
+      # toolkit location from CUDA_PATH_V13_0.
+      CUDA_MANIFEST: https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.0.3.json
+      CUDA_ROOT: C:\cuda\v13.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            LLAMA_CPP_VERSION
+      - name: Install Ninja
+        run: choco install -y --no-progress ninja
+      - id: cuda-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\cuda
+          key: cuda-redist-13.0.3-v1
+      - name: Fetch CUDA 13.0 toolkit
+        if: steps.cuda-cache.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = 'SilentlyContinue'
+          $manifest = Invoke-RestMethod -Uri $env:CUDA_MANIFEST -MaximumRetryCount 3 -RetryIntervalSec 2
+          $packages = 'cuda_cccl','cuda_crt','cuda_cudart','cuda_nvcc','cuda_nvrtc','cuda_profiler_api','cuda_nvml_dev','cuda_cuobjdump','cuda_nvdisasm','cuda_cuxxfilt','cuda_nvprune','libcublas','libnvvm','libnvptxcompiler','libnvfatbin','libnvjitlink'
+          $tmp = Join-Path $env:RUNNER_TEMP "cuda-dl"
+          New-Item -ItemType Directory -Force $env:CUDA_ROOT, $tmp | Out-Null
+          foreach ($name in $packages) {
+            $entry = $manifest.$name.'windows-x86_64'
+            $zip = Join-Path $tmp "$name.zip"
+            Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/redist/$($entry.relative_path)" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 2
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "checksum mismatch for $name" }
+            $x = Join-Path $tmp $name
+            Expand-Archive -Path $zip -DestinationPath $x -Force
+            Copy-Item "$((Get-ChildItem $x | Select-Object -First 1).FullName)\*" $env:CUDA_ROOT -Recurse -Force
+            Remove-Item -Recurse -Force $x, $zip
+          }
+      - name: Check nvcc
+        run: |
+          & "$env:CUDA_ROOT\bin\nvcc.exe" --version
+          echo "CUDA_PATH_V13_0=$env:CUDA_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build CUDA 13 backend
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -no_logo'
+          ./scripts/build_windows.ps1 cuda13
+        env:
+          CMAKE_GENERATOR: Ninja
+      - name: Verify payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -f dist/windows-amd64/lib/ollama/cuda_v13/ggml-cuda.dll ] || { echo "missing ggml-cuda.dll"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64-cuda13
+          path: dist\*
+
+  windows-package:
+    runs-on: ubuntu-latest
+    environment: release
+    needs: [windows-cpu, windows-cuda13]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-amd64-*
+          path: dist
+          merge-multiple: true
+      - name: Zip
+        run: |
+          set -euo pipefail
+          find dist -maxdepth 4 | sort | head -80
+          for payload in \
+            dist/windows-amd64/ollama.exe \
+            dist/windows-amd64/lib/ollama/llama-server.exe \
+            dist/windows-amd64/lib/ollama/cuda_v13/ggml-cuda.dll
+          do
+            [ -f "$payload" ] || { echo "::error::missing $payload"; exit 1; }
+          done
+          (cd dist/windows-amd64 && zip -q -r -9 ../ollama-windows-amd64.zip .)
+          ls -l dist/ollama-windows-amd64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles-windows
+          path: dist/ollama-windows-amd64.zip
+          compression-level: 0
+
   # Final release process
   release:
     # workflow_dispatch runs (see the top-level `on:`) exist to iterate on
@@ -294,10 +461,13 @@ jobs:
     # there is a branch name, not a version, so this job (which publishes a
     # GitHub Release named after the tag) only makes sense for an actual
     # tag push.
-    if: startsWith(github.ref, 'refs/tags/')
+    # The Windows zip is optional: a Windows failure must not hold back the
+    # Linux and macOS release, so this runs once darwin and linux passed and
+    # Windows has finished either way (the zip is attached only if it passed).
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.darwin-build.result == 'success' && needs.linux-build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
-    needs: [darwin-build, linux-build]
+    needs: [darwin-build, linux-build, windows-package]
     concurrency:
       group: release-publish
       queue: max
@@ -330,6 +500,11 @@ jobs:
             dist/ollama-darwin.tgz
             dist/Ollama-darwin.zip
           )
+          if [ "${{ needs.windows-package.result }}" = success ]; then
+            required+=(dist/ollama-windows-amd64.zip)
+          else
+            echo "::warning::No Windows zip in this release (windows-package: ${{ needs.windows-package.result }})"
+          fi
           for payload in "${required[@]}"; do
             if [ ! -f "$payload" ]; then
               echo "::error::Missing expected release artifact: $payload"

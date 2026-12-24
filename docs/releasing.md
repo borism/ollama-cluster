@@ -77,9 +77,22 @@ How `.github/workflows/release.yaml` and `scripts/install.sh` work for
   Local Network access again after every update: an ad-hoc signature's
   identity changes with every build. A stable Developer ID identity
   should keep that approval across updates (not yet tried end to end).
-- **No Windows.** Upstream's `windows-depends`/`windows-build`/
-  `windows-app` jobs (384 lines) needed a Windows Authenticode cert and
-  Google KMS signing credentials; dropped rather than left broken.
+- **Windows amd64 (zip only, unsigned).** `windows-cpu` builds `ollama.exe`, the
+  CPU backends and `ggml-rpc-server.exe` with `scripts/build_windows.ps1 cpu
+  ollama`; `windows-cuda13` builds the CUDA 13 backend with `cuda13`, using
+  NVIDIA's redistributable zips (sha256-checked against NVIDIA's manifest,
+  cached) so nothing needs an installer; `windows-package` zips the two into
+  `ollama-windows-amd64.zip`. All on GitHub-hosted `windows-2022`. A hand build
+  of CUDA 13 on an 8-vCPU VM took about 1h50m; a 4-vCPU hosted runner with
+  no compiler cache should take 3-4h of the 6h job limit (not yet measured).
+  The zip is optional for a release: `release` runs once Linux and macOS
+  passed and attaches the zip only if Windows passed.
+  **Not built:** the installer and the desktop app (Authenticode cert and
+  Google KMS signing credentials upstream; dropped rather than left broken),
+  CUDA 12, ROCm, Vulkan, MLX and ARM64. Windows users unzip and run
+  `ollama.exe serve`; an unsigned download triggers SmartScreen, and cluster
+  mode needs the Windows Firewall to allow `ollama.exe` and
+  `ggml-rpc-server.exe` on your local network. Not tested on a GPU yet.
 - **No Docker images.** Upstream's `docker-build-push`/
   `docker-merge-push` jobs needed a Docker Hub account to push to;
   separate concern from the curl\|sh binary release anyway.
@@ -100,6 +113,8 @@ Linux):
   `ollama-linux-arm64-jetpack6.tar.zst` -- extras, extracted over the
   main tarball
 - `ollama-darwin.tgz` (universal)
+- `ollama-windows-amd64.zip` -- CPU + CUDA 13, unsigned, no installer;
+  attached only when the Windows jobs pass
 - `Ollama-darwin.zip` -- the macOS desktop app (universal), Developer ID
   signed and notarized when the signing secrets above are set, ad-hoc
   otherwise. An ad-hoc signed download needs one manual step: macOS
