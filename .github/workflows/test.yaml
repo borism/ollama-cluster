@@ -11,12 +11,12 @@ on:
       - '**/*'
       - '!docs/**'
       - '!README.md'
-  # Recheck paths eligible for the PR optimization with all Go packages.
-  push:
-    branches: [main]
-    paths: ['agent/**', 'cmd/tui/**', 'cmd/task_*.go']
-  schedule:
-    - cron: '23 7 * * *'
+  # Upstream also runs this on pushes to main that touch agent/**, cmd/tui/**
+  # or cmd/task_*.go, and nightly at 07:23 UTC, to recheck the paths eligible
+  # for the PR optimization with all Go packages. Not carried here: this fork
+  # has no runners for the self-hosted `linux` and `windows` jobs, so each
+  # extra run would only leave queued jobs behind. Run it by hand through
+  # test-full.yaml (label `pr full build`) when needed.
 
 jobs:
   changes:
