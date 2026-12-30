@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/borism/ollama-cluster/api"
+	"github.com/borism/ollama-cluster/internal/toolargs"
 )
 
 const (
@@ -562,6 +563,7 @@ func compactionMessage(item ResponsesInputItem) (api.Message, string, error) {
 			if err := json.Unmarshal([]byte(value.Arguments), &arguments); err != nil {
 				return api.Message{}, "", fmt.Errorf("invalid function arguments: %w", err)
 			}
+			toolargs.KeepNumbers(&arguments)
 		}
 		name := qualifyNamespaceToolName(value.Namespace, value.Name)
 		return api.Message{Role: "assistant", ToolCalls: []api.ToolCall{{
