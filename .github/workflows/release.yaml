@@ -411,7 +411,11 @@ jobs:
           New-Item -ItemType Directory -Force $env:CUDA_ROOT, $tmp | Out-Null
           foreach ($name in $packages) {
             $entry = $manifest.$name.'windows-x86_64'
-            if (-not $entry) { throw "$name is not in $env:CUDA_MANIFEST" }
+            if (-not $entry) {
+              # CUDA 12.x ships these inside cuda_nvcc instead of as packages.
+              if ($name -in 'cuda_crt','libnvvm','libnvptxcompiler') { Write-Output "skipping $name (not a separate package here)"; continue }
+              throw "$name is not in $env:CUDA_MANIFEST"
+            }
             $zip = Join-Path $tmp "$name.zip"
             Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/redist/$($entry.relative_path)" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 2
             if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "checksum mismatch for $name" }
