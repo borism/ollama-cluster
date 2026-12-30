@@ -356,19 +356,35 @@ jobs:
           name: windows-amd64-cpu
           path: dist\*
 
-  windows-cuda13:
+  windows-cuda:
+    name: windows-cuda${{ matrix.cuda }}
     runs-on: windows-2022
     environment: release
     needs: setup-environment
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # CUDA 12 has to sit where build_windows.ps1 looks for it when no
+          # exact version is given: under Program Files.
+          - cuda: '12'
+            version: '12.8.1'
+            root: 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8'
+            cache: 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA'
+            path_var: ''
+          - cuda: '13'
+            version: '13.0.3'
+            root: 'C:\cuda\v13.0'
+            cache: 'C:\cuda'
+            path_var: CUDA_PATH_V13_0
     env:
       GOFLAGS: ${{ needs.setup-environment.outputs.GOFLAGS }}
       VERSION: ${{ needs.setup-environment.outputs.VERSION }}
       # NVIDIA's redistributable zips (no installer, nothing machine-wide).
-      # The manifest lists each package's sha256; the build script reads the
-      # toolkit location from CUDA_PATH_V13_0.
-      CUDA_MANIFEST: https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.0.3.json
-      CUDA_ROOT: C:\cuda\v13.0
+      # The manifest lists each package's sha256.
+      CUDA_MANIFEST: https://developer.download.nvidia.com/compute/cuda/redist/redistrib_${{ matrix.version }}.json
+      CUDA_ROOT: ${{ matrix.root }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -382,9 +398,9 @@ jobs:
       - id: cuda-cache
         uses: actions/cache@v4
         with:
-          path: C:\cuda
-          key: cuda-redist-13.0.3-v1
-      - name: Fetch CUDA 13.0 toolkit
+          path: ${{ matrix.cache }}
+          key: cuda-redist-${{ matrix.version }}-v1
+      - name: Fetch CUDA ${{ matrix.version }} toolkit
         if: steps.cuda-cache.outputs.cache-hit != 'true'
         run: |
           $ErrorActionPreference = "Stop"
@@ -395,6 +411,7 @@ jobs:
           New-Item -ItemType Directory -Force $env:CUDA_ROOT, $tmp | Out-Null
           foreach ($name in $packages) {
             $entry = $manifest.$name.'windows-x86_64'
+            if (-not $entry) { throw "$name is not in $env:CUDA_MANIFEST" }
             $zip = Join-Path $tmp "$name.zip"
             Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/redist/$($entry.relative_path)" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 2
             if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "checksum mismatch for $name" }
@@ -406,29 +423,145 @@ jobs:
       - name: Check nvcc
         run: |
           & "$env:CUDA_ROOT\bin\nvcc.exe" --version
-          echo "CUDA_PATH_V13_0=$env:CUDA_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build CUDA 13 backend
+          if ("${{ matrix.path_var }}") {
+            echo "${{ matrix.path_var }}=$env:CUDA_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+      - name: Build CUDA ${{ matrix.cuda }} backend
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -no_logo'
-          ./scripts/build_windows.ps1 cuda13
+          ./scripts/build_windows.ps1 cuda${{ matrix.cuda }}
         env:
           CMAKE_GENERATOR: Ninja
       - name: Verify payload
         shell: bash
         run: |
           set -euo pipefail
-          [ -f dist/windows-amd64/lib/ollama/cuda_v13/ggml-cuda.dll ] || { echo "missing ggml-cuda.dll"; exit 1; }
+          [ -f dist/windows-amd64/lib/ollama/cuda_v${{ matrix.cuda }}/ggml-cuda.dll ] || { echo "missing ggml-cuda.dll"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-amd64-cuda13
+          name: windows-amd64-cuda${{ matrix.cuda }}
+          path: dist\*
+
+  # AMD GPUs: ROCm (HIP SDK, via AMD's silent installer) for the cards it
+  # supports, plus Vulkan as the broad fallback. Install recipes follow
+  # upstream's own Windows release jobs.
+  windows-rocm:
+    runs-on: windows-2022
+    environment: release
+    needs: setup-environment
+    timeout-minutes: 350
+    env:
+      GOFLAGS: ${{ needs.setup-environment.outputs.GOFLAGS }}
+      VERSION: ${{ needs.setup-environment.outputs.VERSION }}
+      ROCM_INSTALLER: https://download.amd.com/developer/eula/rocm-hub/AMD-Software-PRO-Edition-26.Q1-Win11-For-HIP.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            LLAMA_CPP_VERSION
+      - name: Install Ninja
+        run: choco install -y --no-progress ninja
+      - id: rocm-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\Program Files\AMD\ROCm
+          key: rocm-7.1-win-v1
+      - name: Install ROCm 7.1
+        if: steps.rocm-cache.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Join-Path $env:RUNNER_TEMP "rocm-installer.exe"
+          Invoke-WebRequest -Uri $env:ROCM_INSTALLER -OutFile $installer -MaximumRetryCount 3 -RetryIntervalSec 2
+          Start-Process -FilePath $installer -ArgumentList '-install' -NoNewWindow -Wait
+      - name: Check ROCm
+        run: |
+          $hip = (Resolve-Path "C:\Program Files\AMD\ROCm\*").Path
+          & "$hip\bin\clang++.exe" --version
+          echo "$hip\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build ROCm backend
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -no_logo'
+          ./scripts/build_windows.ps1 rocm7
+        env:
+          CMAKE_GENERATOR: Ninja
+      - name: Verify payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls dist/windows-amd64/lib/ollama/rocm_v*/ | head -40
+          ls dist/windows-amd64/lib/ollama/rocm_v*/ggml-hip.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64-rocm
+          path: dist\*
+
+  windows-vulkan:
+    runs-on: windows-2022
+    environment: release
+    needs: setup-environment
+    timeout-minutes: 120
+    env:
+      GOFLAGS: ${{ needs.setup-environment.outputs.GOFLAGS }}
+      VERSION: ${{ needs.setup-environment.outputs.VERSION }}
+      VULKAN_INSTALLER: https://sdk.lunarg.com/sdk/download/1.4.321.1/windows/vulkansdk-windows-X64-1.4.321.1.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            LLAMA_CPP_VERSION
+      - name: Install Ninja
+        run: choco install -y --no-progress ninja
+      - id: vulkan-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: vulkansdk-1.4.321.1-v1
+      - name: Install Vulkan SDK
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkan-installer.exe"
+          Invoke-WebRequest -Uri $env:VULKAN_INSTALLER -OutFile $installer -MaximumRetryCount 3 -RetryIntervalSec 2
+          Start-Process -FilePath $installer -ArgumentList "-c","--am","--al","in" -NoNewWindow -Wait
+      - name: Check Vulkan SDK
+        run: |
+          $vk = (Resolve-Path "C:\VulkanSDK\*").Path
+          echo "$vk\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          echo "VULKAN_SDK=$vk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & "$vk\bin\glslc.exe" --version
+      - name: Build Vulkan backend
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -no_logo'
+          ./scripts/build_windows.ps1 vulkan
+        env:
+          CMAKE_GENERATOR: Ninja
+      - name: Verify payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls dist/windows-amd64/lib/ollama/vulkan/
+          [ -f dist/windows-amd64/lib/ollama/vulkan/ggml-vulkan.dll ] || { echo "missing ggml-vulkan.dll"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64-vulkan
           path: dist\*
 
   windows-package:
     runs-on: ubuntu-latest
     environment: release
-    needs: [windows-cpu, windows-cuda13]
+    needs: [windows-cpu, windows-cuda, windows-rocm, windows-vulkan]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -438,20 +571,36 @@ jobs:
       - name: Zip
         run: |
           set -euo pipefail
-          find dist -maxdepth 4 | sort | head -80
+          find dist -maxdepth 5 | sort | head -120
+          lib=dist/windows-amd64/lib/ollama
           for payload in \
             dist/windows-amd64/ollama.exe \
-            dist/windows-amd64/lib/ollama/llama-server.exe \
-            dist/windows-amd64/lib/ollama/cuda_v13/ggml-cuda.dll
+            $lib/llama-server.exe \
+            $lib/ggml-rpc-server.exe \
+            $lib/cuda_v12/ggml-cuda.dll \
+            $lib/cuda_v13/ggml-cuda.dll \
+            $lib/vulkan/ggml-vulkan.dll
           do
             [ -f "$payload" ] || { echo "::error::missing $payload"; exit 1; }
           done
+          ls $lib/rocm_v*/ggml-hip.dll
+          # ROCm goes in its own zip (extract over the main one), like the
+          # Linux ROCm archive: it keeps the main zip well under GitHub's
+          # 2 GiB limit per release asset.
+          mkdir -p dist/rocm/lib/ollama
+          mv $lib/rocm_v* dist/rocm/lib/ollama/
+          echo "Extract this ROCm zip file to the same location where you extracted ollama-windows-amd64.zip" > dist/rocm/README_ROCm.txt
+          cp scripts/windows-zip-readme.txt dist/windows-amd64/README.txt
           (cd dist/windows-amd64 && zip -q -r -9 ../ollama-windows-amd64.zip .)
-          ls -l dist/ollama-windows-amd64.zip
+          (cd dist/rocm && zip -q -r -9 ../ollama-windows-amd64-rocm.zip .)
+          ls -l dist/ollama-windows-amd64*.zip
+          for z in dist/ollama-windows-amd64*.zip; do
+            [ "$(stat -c %s "$z")" -lt 2147483648 ] || { echo "::error::$z is over GitHub's 2 GiB asset limit"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: bundles-windows
-          path: dist/ollama-windows-amd64.zip
+          path: dist/ollama-windows-amd64*.zip
           compression-level: 0
 
   # Final release process
@@ -501,7 +650,7 @@ jobs:
             dist/Ollama-darwin.zip
           )
           if [ "${{ needs.windows-package.result }}" = success ]; then
-            required+=(dist/ollama-windows-amd64.zip)
+            required+=(dist/ollama-windows-amd64.zip dist/ollama-windows-amd64-rocm.zip)
           else
             echo "::warning::No Windows zip in this release (windows-package: ${{ needs.windows-package.result }})"
           fi
