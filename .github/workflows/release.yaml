@@ -567,6 +567,7 @@ jobs:
     environment: release
     needs: [windows-cpu, windows-cuda, windows-rocm, windows-vulkan]
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: windows-amd64-*
