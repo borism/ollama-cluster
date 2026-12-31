@@ -88,11 +88,15 @@ How `.github/workflows/release.yaml` and `scripts/install.sh` work for
   `ollama-windows-amd64.zip` (CPU, CUDA 12, CUDA 13, Vulkan, plus
   `scripts/windows-zip-readme.txt` as `README.txt`) and
   `ollama-windows-amd64-rocm.zip` (extract over the first, as on Linux; it
-  also keeps each file under GitHub's 2 GiB asset limit). Timing measured on a
-  hosted runner (v0.40.25 test run): CPU 10 min, CUDA 13 1h37m; the ROCm and
-  CUDA 12 legs are not measured yet. Windows is optional for a release:
-  `release` runs once Linux and macOS passed and attaches the zips only if
-  all Windows jobs passed.
+  also keeps each file under GitHub's 2 GiB asset limit). Sizes: main zip
+  1.70 GB (2.0 GiB unpacked, 77 files), ROCm zip 353 MB (914 files). Timing
+  on hosted runners, two full runs of the same jobs (the jobs run in
+  parallel, so wall time is the slowest one): CPU 9-10 min, Vulkan 10-12 min,
+  ROCm 77 min to 2h22m, CUDA 13 93 min to 1h53m, CUDA 12 2h39m to 3h40m,
+  packaging 3 min. The latest run took 3h44m start to finish. Expect a
+  Windows build to take 3 to 4 hours (CUDA 12 is the slowest leg).
+  Windows is optional for a release: `release` runs once Linux and macOS
+  passed and attaches the zips only if all Windows jobs passed.
   **Not built:** the installer and the desktop app (Authenticode cert and
   Google KMS signing credentials upstream; dropped rather than left broken),
   MLX and ARM64. Windows users unzip and run `ollama.exe serve`; an unsigned
