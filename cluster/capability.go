@@ -12,7 +12,7 @@ import (
 // weightsTableTag is the llama.cpp tag unsupportedWeights was read from.
 // TestUnsupportedWeightsMatchesPin fails when LLAMA_CPP_VERSION moves, so a
 // sync re-reads the functions each entry names and updates the table.
-const weightsTableTag = "b13494"
+const weightsTableTag = "b13665"
 
 // unsupportedWeight is one ggml tensor type a peer's backend refuses to
 // compute. Before RPC protocol 11.0 the head never found out:
@@ -39,7 +39,9 @@ type unsupportedWeight struct {
 // match a model today. docs/cluster.mdx ("Model formats and backends") says
 // which entries were seen failing on real hardware.
 var unsupportedWeights = []unsupportedWeight{
-	{"Metal", "TQ1_0", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m"},
+	// Metal gained TQ1_0 kernels at b13665 (ggml-org/llama.cpp#35093); nothing
+	// has run on a Metal peer yet.
+	{"Metal", "TQ1_0", "ggml_metal_supports_mul_mat_op in ggml-metal-device.m, since relaxed; kept until checked on hardware"},
 	// ggml-hip compiles ggml-cuda.cu. TQ1_0/TQ2_0 pass on CUDA at b13494, but
 	// nothing has run on AMD yet.
 	{"ROCm", "TQ1_0", "MUL_MAT in ggml_backend_cuda_device_supports_op, ggml-cuda.cu, since relaxed; kept until checked on hardware"},
