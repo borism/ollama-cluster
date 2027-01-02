@@ -589,15 +589,21 @@ jobs:
             [ -f "$payload" ] || { echo "::error::missing $payload"; exit 1; }
           done
           ls $lib/rocm_v*/ggml-hip.dll
-          # ROCm goes in its own zip (extract over the main one), like the
-          # Linux ROCm archive: it keeps the main zip well under GitHub's
-          # 2 GiB limit per release asset.
-          mkdir -p dist/rocm/lib/ollama
-          mv $lib/rocm_v* dist/rocm/lib/ollama/
-          echo "Extract this ROCm zip file to the same location where you extracted ollama-windows-amd64.zip" > dist/rocm/README_ROCm.txt
+          # One zip per GPU backend, each extracted over the base zip (CPU +
+          # Vulkan): a user downloads only the CUDA version their driver
+          # needs, and every file stays far below GitHub's 2 GiB limit per
+          # release asset. The same layout as the Linux ROCm/JetPack extras.
+          for extra in cuda_v12:cuda12 cuda_v13:cuda13 rocm_v*:rocm; do
+            src=${extra%%:*}; name=${extra##*:}
+            mkdir -p dist/$name/lib/ollama
+            mv $lib/$src dist/$name/lib/ollama/
+            echo "Extract this zip to the same location where you extracted ollama-windows-amd64.zip" > dist/$name/README_$name.txt
+          done
           cp scripts/windows-zip-readme.txt dist/windows-amd64/README.txt
           (cd dist/windows-amd64 && zip -q -r -9 ../ollama-windows-amd64.zip .)
-          (cd dist/rocm && zip -q -r -9 ../ollama-windows-amd64-rocm.zip .)
+          for name in cuda12 cuda13 rocm; do
+            (cd dist/$name && zip -q -r -9 ../ollama-windows-amd64-$name.zip .)
+          done
           ls -l dist/ollama-windows-amd64*.zip
           for z in dist/ollama-windows-amd64*.zip; do
             [ "$(stat -c %s "$z")" -lt 2147483648 ] || { echo "::error::$z is over GitHub's 2 GiB asset limit"; exit 1; }
@@ -655,7 +661,7 @@ jobs:
             dist/Ollama-darwin.zip
           )
           if [ "${{ needs.windows-package.result }}" = success ]; then
-            required+=(dist/ollama-windows-amd64.zip dist/ollama-windows-amd64-rocm.zip)
+            required+=(dist/ollama-windows-amd64.zip dist/ollama-windows-amd64-cuda12.zip dist/ollama-windows-amd64-cuda13.zip dist/ollama-windows-amd64-rocm.zip)
           else
             echo "::warning::No Windows zip in this release (windows-package: ${{ needs.windows-package.result }})"
           fi

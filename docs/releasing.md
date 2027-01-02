@@ -85,11 +85,14 @@ How `.github/workflows/release.yaml` and `scripts/install.sh` work for
   manifest and cached, so nothing needs an installer), `windows-rocm` (`rocm7`,
   AMD's silent HIP SDK installer, as upstream does) and `windows-vulkan`
   (`vulkan`, the LunarG SDK). `windows-package` zips the results into
-  `ollama-windows-amd64.zip` (CPU, CUDA 12, CUDA 13, Vulkan, plus
-  `scripts/windows-zip-readme.txt` as `README.txt`) and
-  `ollama-windows-amd64-rocm.zip` (extract over the first, as on Linux; it
-  also keeps each file under GitHub's 2 GiB asset limit). Sizes: main zip
-  1.70 GB (2.0 GiB unpacked, 77 files), ROCm zip 353 MB (914 files). Timing
+  `ollama-windows-amd64.zip` (CPU and Vulkan, plus
+  `scripts/windows-zip-readme.txt` as `README.txt`) and one extra zip per GPU
+  backend, `-cuda12`, `-cuda13` and `-rocm`, each extracted over the base zip
+  (as on Linux), so a user downloads only the CUDA version they need and
+  every file stays far below GitHub's 2 GiB asset limit. Sizes (measured
+  with everything in one zip: 1.70 GB, of which CUDA 12 about 1.0 GB, CUDA 13
+  about 570 MB, and ROCm 353 MB as its own zip; the base is about 40 MB).
+  Timing
   on hosted runners, two full runs of the same jobs (the jobs run in
   parallel, so wall time is the slowest one): CPU 9-10 min, Vulkan 10-12 min,
   ROCm 77 min to 2h22m, CUDA 13 93 min to 1h53m, CUDA 12 2h39m to 3h40m,
@@ -124,9 +127,9 @@ Linux):
   `ollama-linux-arm64-jetpack6.tar.zst` -- extras, extracted over the
   main tarball
 - `ollama-darwin.tgz` (universal)
-- `ollama-windows-amd64.zip`, `ollama-windows-amd64-rocm.zip` -- CPU + CUDA 12
-  + CUDA 13 + Vulkan, and AMD ROCm (extracted over the first); unsigned, no
-  installer; attached only when the Windows jobs pass
+- `ollama-windows-amd64.zip` (CPU + Vulkan), plus `-cuda12`, `-cuda13` and
+  `-rocm` extras extracted over it; unsigned, no installer; attached only
+  when the Windows jobs pass
 - `Ollama-darwin.zip` -- the macOS desktop app (universal), Developer ID
   signed and notarized when the signing secrets above are set, ad-hoc
   otherwise. An ad-hoc signed download needs one manual step: macOS

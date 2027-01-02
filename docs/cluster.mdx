@@ -89,10 +89,12 @@ free GPU memory and pass it to `llama-server` as an RPC worker.
 
 ## Windows
 
-Releases carry `ollama-windows-amd64.zip` (CPU, CUDA 12, CUDA 13 and Vulkan
-backends, unsigned) and `ollama-windows-amd64-rocm.zip` (AMD ROCm; extract it
-over the first). There is no installer, tray app or auto-update, and no
-Windows on ARM build. The zip carries a `README.txt` with the steps.
+Releases carry `ollama-windows-amd64.zip` (CPU and Vulkan backends, unsigned)
+plus one extra zip per GPU backend: `ollama-windows-amd64-cuda12.zip`,
+`ollama-windows-amd64-cuda13.zip` (NVIDIA) and `ollama-windows-amd64-rocm.zip`
+(AMD ROCm). Extract the base zip, then the extra you need over it. There is no
+installer, tray app or auto-update, and no Windows on ARM build. The base zip
+carries a `README.txt` with the steps.
 
 Cluster mode works as on other systems (`ollama.exe cluster on`), with one
 Windows-specific step: Windows Firewall blocks incoming connections by

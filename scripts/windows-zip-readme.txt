@@ -9,8 +9,9 @@ Install
 -------
 1. Right-click the zip, choose Properties, tick "Unblock" if it is shown, then
    extract it, for example to C:\ollama-cluster.
-   If you also downloaded ollama-windows-amd64-rocm.zip (AMD ROCm), extract it
-   into the same folder, over the first one.
+   This base zip runs on the CPU, and on AMD and Intel GPUs through Vulkan.
+   For an NVIDIA or AMD ROCm GPU, also download the matching extra zip (see
+   "GPUs" below) and extract it into the same folder, over the first one.
 2. Open PowerShell in that folder and start the server:
 
        .\ollama.exe serve
@@ -44,10 +45,13 @@ unauthenticated: use it only on a network you trust.
 
 GPUs
 ----
-- NVIDIA: CUDA 12 and CUDA 13 backends are both included; the server picks one
-  that your driver supports. Keep your NVIDIA driver up to date.
-- AMD: the ROCm zip covers the Radeon cards ROCm supports on Windows; a Vulkan
-  backend (also included) covers other AMD and Intel GPUs.
+- NVIDIA: extract ollama-windows-amd64-cuda13.zip for a recent driver, or
+  ollama-windows-amd64-cuda12.zip for an older one. If unsure, try cuda13 and
+  check the server log for the GPU; extracting both is fine, the server picks
+  one your driver supports. Keep your NVIDIA driver up to date.
+- AMD: ollama-windows-amd64-rocm.zip covers the Radeon cards ROCm supports on
+  Windows. The Vulkan backend in the base zip covers other AMD and Intel GPUs
+  and needs only a current graphics driver.
 - No supported GPU: the CPU backends are used.
 
 Not included: Windows on ARM, the desktop app and the installer.
