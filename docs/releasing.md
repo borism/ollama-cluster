@@ -77,9 +77,36 @@ How `.github/workflows/release.yaml` and `scripts/install.sh` work for
   Local Network access again after every update: an ad-hoc signature's
   identity changes with every build. A stable Developer ID identity
   should keep that approval across updates (not yet tried end to end).
-- **No Windows.** Upstream's `windows-depends`/`windows-build`/
-  `windows-app` jobs (384 lines) needed a Windows Authenticode cert and
-  Google KMS signing credentials; dropped rather than left broken.
+- **Windows amd64 (zip only, unsigned).** Five jobs on GitHub-hosted
+  `windows-2022`, each running one step of `scripts/build_windows.ps1`:
+  `windows-cpu` (`cpu ollama`: `ollama.exe`, the CPU backends,
+  `ggml-rpc-server.exe`), `windows-cuda` (a CUDA 12 and a CUDA 13 matrix leg,
+  using NVIDIA's redistributable zips, sha256-checked against NVIDIA's
+  manifest and cached, so nothing needs an installer), `windows-rocm` (`rocm7`,
+  AMD's silent HIP SDK installer, as upstream does) and `windows-vulkan`
+  (`vulkan`, the LunarG SDK). `windows-package` zips the results into
+  `ollama-windows-amd64.zip` (CPU and Vulkan, plus
+  `scripts/windows-zip-readme.txt` as `README.txt`) and one extra zip per GPU
+  backend, `-cuda12`, `-cuda13` and `-rocm`, each extracted over the base zip
+  (as on Linux), so a user downloads only the CUDA version they need and
+  every file stays far below GitHub's 2 GiB asset limit. Sizes (measured
+  with everything in one zip: 1.70 GB, of which CUDA 12 about 1.0 GB, CUDA 13
+  about 570 MB, and ROCm 353 MB as its own zip; the base is about 40 MB).
+  Timing
+  on hosted runners, two full runs of the same jobs (the jobs run in
+  parallel, so wall time is the slowest one): CPU 9-10 min, Vulkan 10-12 min,
+  ROCm 77 min to 2h22m, CUDA 13 93 min to 1h53m, CUDA 12 2h39m to 3h40m,
+  packaging 3 min. The latest run took 3h44m start to finish. Expect a
+  Windows build to take 3 to 4 hours (CUDA 12 is the slowest leg).
+  Windows is optional for a release: `release` runs once Linux and macOS
+  passed and attaches the zips only if all Windows jobs passed.
+  **Not built:** the installer and the desktop app (Authenticode cert and
+  Google KMS signing credentials upstream; dropped rather than left broken),
+  MLX and ARM64. Windows users unzip and run `ollama.exe serve`; an unsigned
+  download triggers SmartScreen, and cluster mode needs the Windows Firewall
+  to allow `ollama.exe` and `ggml-rpc-server.exe` on the Private profile (the
+  default blocks incoming connections, so peers see the machine but can't use
+  its worker; seen on a Windows VM). Not tested on a GPU yet.
 - **No Docker images.** Upstream's `docker-build-push`/
   `docker-merge-push` jobs needed a Docker Hub account to push to;
   separate concern from the curl\|sh binary release anyway.
@@ -100,6 +127,9 @@ Linux):
   `ollama-linux-arm64-jetpack6.tar.zst` -- extras, extracted over the
   main tarball
 - `ollama-darwin.tgz` (universal)
+- `ollama-windows-amd64.zip` (CPU + Vulkan), plus `-cuda12`, `-cuda13` and
+  `-rocm` extras extracted over it; unsigned, no installer; attached only
+  when the Windows jobs pass
 - `Ollama-darwin.zip` -- the macOS desktop app (universal), Developer ID
   signed and notarized when the signing secrets above are set, ad-hoc
   otherwise. An ad-hoc signed download needs one manual step: macOS

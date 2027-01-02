@@ -87,10 +87,27 @@ Once two or more instances have cluster mode on, a request
 for a model that doesn't fit locally will automatically pick a peer with
 free GPU memory and pass it to `llama-server` as an RPC worker.
 
+## Windows
+
+Releases carry `ollama-windows-amd64.zip` (CPU and Vulkan backends, unsigned)
+plus one extra zip per GPU backend: `ollama-windows-amd64-cuda12.zip`,
+`ollama-windows-amd64-cuda13.zip` (NVIDIA) and `ollama-windows-amd64-rocm.zip`
+(AMD ROCm). Extract the base zip, then the extra you need over it. There is no
+installer, tray app or auto-update, and no Windows on ARM build. The base zip
+carries a `README.txt` with the steps.
+
+Cluster mode works as on other systems (`ollama.exe cluster on`), with one
+Windows-specific step: Windows Firewall blocks incoming connections by
+default, so other machines can see a Windows peer but can't connect to its RPC
+worker until an administrator allows `ollama.exe` and
+`lib\ollama\ggml-rpc-server.exe` for the Private profile. The commands are in
+the zip's `README.txt`.
+
 ## Desktop app
 
 The desktop app has a Cluster mode section in Settings (this fork only
-builds the macOS app; there is no Windows build yet),
+builds the macOS app; Windows gets an unsigned command-line zip, see
+[Windows](#windows)),
 right below "Expose Ollama to the network". It changes the same settings as
 `ollama cluster on/off/set` (see [Enabling it](#enabling-it)): the app's
 `ollama serve` saves them in `~/.ollama/server.json` and applies them
@@ -564,4 +581,5 @@ per-model breakdown and caveats.
   machine, so it is not a limit of its hybrid SSM/attention architecture
   as this page used to say. See [Cluster
   benchmarks](/cluster-benchmarks).
-- The desktop app is macOS only; there is no Windows build yet.
+- The desktop app is macOS only. Windows has an unsigned command-line zip
+  (see [Windows](#windows)), with no installer, tray app or auto-update.
